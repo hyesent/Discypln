@@ -88,12 +88,6 @@ const IconLogout = ({ size = 18 }) => (
   </svg>
 )
 
-const IconBack = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="15 18 9 12 15 6" />
-  </svg>
-)
-
 const IconTrash = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="3 6 5 6 21 6" />
@@ -248,7 +242,6 @@ export default function App() {
 
   // ===== Navigation =====
   const [currentView, setCurrentView] = useState('dashboard')
-  const [journeyTaskRequest, setJourneyTaskRequest] = useState(null)
 
   // ===== UI =====
   const [currentTime, setCurrentTime] = useState(new Date())
@@ -986,7 +979,7 @@ export default function App() {
         </header>
 
         {/* ===== PRIMARY APP NAVIGATION ===== */}
-        {currentView !== 'ideabox' && (
+        {true && (
           <nav className="capsule-nav" aria-label="Main navigation">
             <div className="capsule-nav-inner">
               {['dashboard', 'notes', 'tasks', 'journal', 'ideabox'].map((tab) => (
@@ -1001,6 +994,13 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </nav>
+        )}
+
+        {currentView !== 'dashboard' && currentView !== 'ideabox' && currentView !== 'notes' && (
+          <nav className="app-depth-nav" aria-label="Navigation path">
+            <button type="button" onClick={() => setCurrentView('dashboard')}><span aria-hidden="true">{'<'.repeat(1)}</span> Dashboard</button>
+            <span className="app-depth-current">{currentView.charAt(0).toUpperCase() + currentView.slice(1)}</span>
           </nav>
         )}
 
@@ -1020,6 +1020,7 @@ export default function App() {
             user={user}
             supabase={supabase}
             showToast={showToast}
+            onNavigateDashboard={() => setCurrentView('dashboard')}
             addToTrash={addToTrash}
           />
         )}
@@ -1030,8 +1031,6 @@ export default function App() {
             supabase={supabase}
             showToast={showToast}
             addToTrash={addToTrash}
-            journeyTaskRequest={journeyTaskRequest}
-            onJourneyTaskRequestHandled={requestId => setJourneyTaskRequest(current => current?.id === requestId ? null : current)}
           />
         )}
 
@@ -1041,10 +1040,7 @@ export default function App() {
             supabase={supabase}
             showToast={showToast}
             onAddToTrash={addToTrash}
-            onAddJourneyTask={journeyName => {
-              setJourneyTaskRequest({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, journeyName })
-              setCurrentView('tasks')
-            }}
+            onNavigateDashboard={() => setCurrentView('dashboard')}
           />
         )}
 
@@ -1059,7 +1055,7 @@ export default function App() {
         </main>
 
         {/* Compact mobile navigation; the Idea Box owns its own canvas controls. */}
-        {currentView !== 'ideabox' && (
+        {true && (
           <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
             {['dashboard', 'notes', 'tasks', 'journal', 'ideabox'].map((tab) => (
               <button

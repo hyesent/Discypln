@@ -59,12 +59,6 @@ const IconTrash = ({ size = 18 }) => (
   </svg>
 )
 
-const IconBack = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="15 18 9 12 15 6" />
-  </svg>
-)
-
 const IconSave = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
@@ -709,7 +703,8 @@ export default function NotesTab({
   initialNoteId = null,
   onInitialNoteOpened,
   onPlaceNote,
-  onNoteSaved
+  onNoteSaved,
+  onNavigateDashboard
 }) {
   // ============================================================
   //  STATE
@@ -725,6 +720,7 @@ export default function NotesTab({
   const [selectedNotes, setSelectedNotes] = useState([])
   const [selectionMode, setSelectionMode] = useState(false)
   const [viewMode, setViewMode] = useState('home')
+  const [readingMode, setReadingMode] = useState(false)
   const [editingNote, setEditingNote] = useState(null)
 
   // Form
@@ -985,6 +981,7 @@ export default function NotesTab({
   }
 
   const resetEditor = () => {
+    setReadingMode(false)
     setTitle('')
     setNoteText('')
     setCategory(scopeCategory || '')
@@ -1019,6 +1016,7 @@ export default function NotesTab({
   }
 
   const openEditNote = async (note) => {
+    setReadingMode(false)
     setEditingNote(note)
     setTitle(note.title)
     setNoteText(note.content)
@@ -1114,6 +1112,7 @@ export default function NotesTab({
   }
 
   const duplicateNote = (note) => {
+    setReadingMode(false)
     setEditingNote(null)
     setTitle(`${note.title} (Copy)`)
     setNoteText(note.content)
@@ -1150,6 +1149,46 @@ export default function NotesTab({
     a.click()
     URL.revokeObjectURL(url)
     showToast('Exported as Markdown!', 'success')
+  }
+
+  const exportCurrentNoteAsImage = () => {
+    const heading = title.trim() || 'Untitled note'
+    const body = [noteText.trim(), ...codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).map(block => `\n\`\`\`${block.language}\n${block.title || ''}\n${block.code}\n\`\`\``)].filter(Boolean).join('\n\n')
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return showToast('Image export is unavailable in this browser.', 'error')
+    const width = 1200, pad = 88, textWidth = width - pad * 2
+    const plainLines = []
+    let inCode = false
+    body.split('\n').forEach(line => {
+      if (line.trim().startsWith('```')) { inCode = !inCode; plainLines.push({ text: '', code: inCode }); return }
+      const clean = inCode ? line : line.replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '• ').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1')
+      const font = inCode ? '22px ui-monospace, monospace' : '25px Arial, sans-serif'
+      ctx.font = font
+      const words = clean.split(/\s+/)
+      let current = ''
+      words.forEach(word => { const test = current ? `${current} ${word}` : word; if (ctx.measureText(test).width > textWidth - (inCode ? 48 : 0) && current) { plainLines.push({ text: current, code: inCode }); current = word } else current = test })
+      plainLines.push({ text: current, code: inCode })
+    })
+    let height = 250
+    plainLines.forEach(line => { height += line.code ? 37 : 43 })
+    height = Math.max(700, Math.min(9000, height + pad))
+    canvas.width = width; canvas.height = height
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#64748b'; ctx.font = '700 17px Arial'; ctx.fillText('DISCYPLN  /  NOTE', pad, 66)
+    ctx.fillStyle = '#111827'; ctx.font = '700 48px Arial';
+    const titleWords = heading.split(/\s+/); let titleLine = '', titleY = 145
+    titleWords.forEach(word => { const test = titleLine ? `${titleLine} ${word}` : word; if (ctx.measureText(test).width > textWidth && titleLine) { ctx.fillText(titleLine, pad, titleY); titleY += 58; titleLine = word } else titleLine = test })
+    if (titleLine) ctx.fillText(titleLine, pad, titleY)
+    let y = titleY + 70
+    ctx.fillStyle = '#94a3b8'; ctx.fillRect(pad, y - 25, textWidth, 2); y += 30
+    plainLines.forEach(line => {
+      if (line.code) { ctx.fillStyle = '#f1f5f9'; ctx.fillRect(pad, y - 26, textWidth, 34); ctx.fillStyle = '#334155'; ctx.font = '21px ui-monospace, monospace'; ctx.fillText(line.text, pad + 20, y); y += 37 }
+      else { ctx.fillStyle = '#273449'; ctx.font = '25px Arial, sans-serif'; ctx.fillText(line.text, pad, y); y += 43 }
+    })
+    ctx.fillStyle = '#94a3b8'; ctx.font = '16px Arial'; ctx.fillText(new Date().toLocaleDateString(), pad, height - 42)
+    const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = `${heading.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() || 'note'}.png`; a.click()
+    showToast('Note image downloaded with its title and contents.', 'success')
   }
 
   const exportSelectedNotes = () => {
@@ -2011,6 +2050,7 @@ export default function NotesTab({
   if (viewMode === 'home') {
     return (
       <div className={`notes-tab ${embedded ? 'notes-tab-embedded' : ''}`}>
+        {!embedded && <nav className="app-depth-nav" aria-label="Navigation path"><button type="button" onClick={onNavigateDashboard}><span>‹</span> Dashboard</button><span className="app-depth-current">Notes</span></nav>}
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', flexWrap: 'wrap', gap: '8px' }}>
           <div className="section-title" style={{ marginBottom: 0 }}>{embedded ? 'Notes in this Idea Box' : 'Notes'}</div>
@@ -2559,6 +2599,12 @@ export default function NotesTab({
       margin: '0 auto',
       padding: focusMode ? '0' : '0'
     }}>
+      {embedded ? (
+        <nav className="app-depth-nav" aria-label="Navigation path"><button type="button" onClick={handleBack}><span>‹</span> Notes</button><span className="app-depth-current">{title.trim() || 'New note'}</span></nav>
+      ) : (
+        <nav className="app-depth-nav" aria-label="Navigation path"><button type="button" onClick={onNavigateDashboard}><span>‹‹</span> Dashboard</button><button type="button" onClick={handleBack}><span>‹</span> Notes</button><span className="app-depth-current">{title.trim() || 'New note'}</span></nav>
+      )}
+
       {/* Editor Header */}
       <div style={{
         display: 'flex',
@@ -2576,12 +2622,14 @@ export default function NotesTab({
         background: focusMode ? 'var(--bg-secondary)' : 'transparent',
         borderBottom: focusMode ? '1px solid var(--glass-border)' : 'none'
       }}>
-        <button onClick={handleBack} className="btn btn-ghost" style={{ gap: '6px' }}>
-          <IconBack /> <span>Back</span>
-        </button>
-
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           {embedded && editingNote && onPlaceNote && <button onClick={() => { if (hasUnsavedChanges) { showToast('Save this note before placing it on the canvas.', 'info'); return } onPlaceNote(editingNote) }} className="btn btn-ghost btn-sm" style={{ padding: '6px 10px', fontSize: '12px' }}>Place on canvas</button>}
+          <button onClick={() => setReadingMode(value => !value)} className="btn btn-ghost btn-sm" style={{ padding: '6px 10px', fontSize: '12px', gap: '5px' }}>
+            {readingMode ? 'Edit note' : 'Read view'}
+          </button>
+          <button onClick={exportCurrentNoteAsImage} className="btn btn-ghost btn-sm" style={{ padding: '6px 10px', fontSize: '12px', gap: '5px' }}>
+            <IconImage size={15} /> Download image
+          </button>
           <button
             onClick={() => setFocusMode(!focusMode)}
             className="btn btn-ghost btn-sm"
@@ -2603,8 +2651,17 @@ export default function NotesTab({
         </div>
       </div>
 
+      {readingMode && <article className="notes-reading-paper">
+        <div className="notes-reading-meta">DISCYPLN NOTES <span>{new Date().toLocaleDateString()}</span></div>
+        <h1>{title.trim() || 'Untitled note'}</h1>
+        {noteText.trim() ? <div className="notes-reading-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>{noteText}</ReactMarkdown></div> : <p className="notes-reading-empty">This note is empty. Switch back to editing to start writing.</p>}
+        {codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).map(block => <section className="notes-reading-code" key={block.id}><header><strong>{block.title || 'Code block'}</strong><span>{block.language}</span></header><pre><code>{block.code}</code></pre></section>)}
+        {fileData.length > 0 && <div className="notes-reading-files"><strong>Attachments</strong>{fileData.map(file => <span key={file.id}>{file.name}</span>)}</div>}
+      </article>}
+
       {/* Editor Content */}
       <div style={{
+        display: readingMode ? 'none' : 'block',
         padding: focusMode ? '60px 20px 20px' : '0',
         maxWidth: focusMode ? '800px' : '100%',
         margin: '0 auto'
