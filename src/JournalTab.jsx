@@ -11,6 +11,8 @@ import { saveFile, getFile, deleteFile, getFileUrl, getFilesByEntry, deleteFiles
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
+const toLocalDateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
 // ===== SVG ICONS =====
 const IconPlus = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
@@ -185,7 +187,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   const [loading, setLoading] = useState(false)
   const [journalPage, setJournalPage] = useState('home')
   const [journalBrowseMode, setJournalBrowseMode] = useState('month')
-  const [journalSelectedDate, setJournalSelectedDate] = useState(() => new Date().toLocaleDateString('en-CA'))
+  const [journalSelectedDate, setJournalSelectedDate] = useState(() => toLocalDateKey())
   const [journalCalendarMonth, setJournalCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
   // ===== Global Search =====
@@ -228,34 +230,43 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   // ============================================================
 
   const fetchJournal = async () => {
-    if (!user || !supabase) return
+    if (!user?.id || !supabase) return
     setLoading(true)
     try {
+      // `date` is the journal's calendar day (Postgres DATE); created_at is
+      // only the save timestamp. Use both so calendar dots never shift with
+      // UTC/local timezone conversion.
       const { data, error } = await supabase
         .from('journal')
         .select('*')
         .eq('user_id', user.id)
+        .order('date', { ascending: false })
         .order('created_at', { ascending: false })
 
-      if (!error) {
-        setJournalEntries(data || [])
-        
-        // Load all file data for entries
-        const allFileIds = []
-        data.forEach(entry => {
-          const ids = entry.metadata?.file_ids || []
-          allFileIds.push(...ids)
-        })
-        
-        if (allFileIds.length > 0) {
-          const files = await loadFileData(allFileIds)
-          setFileData(files)
-        }
-      }
+      if (error) throw error
+      const rows = Array.isArray(data) ? data : []
+      setJournalEntries(rows)
+
+      const allFileIds = [...new Set(rows.flatMap(entry => Array.isArray(entry.metadata?.file_ids) ? entry.metadata.file_ids : []))]
+      if (allFileIds.length) setFileData(await loadFileData(allFileIds))
+      else setFileData([])
     } catch (e) {
       console.error('Fetch journal error:', e)
+      showToast?.(`Couldn't load journal entries: ${e.message || 'Unknown database error'}`, 'error')
+      setJournalEntries([])
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
+  }
+
+  // Return a stable YYYY-MM-DD key. Prefer the DATE column; only fall back
+  // to the timestamp after converting it to the device's local calendar day.
+  const getJournalDateKey = (entry) => {
+    if (entry?.date) return String(entry.date).slice(0, 10)
+    if (!entry?.created_at) return ''
+    const savedAt = new Date(entry.created_at)
+    if (Number.isNaN(savedAt.getTime())) return ''
+    return `${savedAt.getFullYear()}-${String(savedAt.getMonth() + 1).padStart(2, '0')}-${String(savedAt.getDate()).padStart(2, '0')}`
   }
 
   // ============================================================
@@ -355,7 +366,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     const { error } = await supabase.from('journal').insert({
       user_id: user.id,
       content: journalEntry.trim(),
-      date: journalSelectedDate || new Date().toLocaleDateString('en-CA'),
+      date: journalSelectedDate || toLocalDateKey(),
       mood: journalMood.trim(),
       tags: journalTags.trim(),
       metadata: metadata
@@ -527,7 +538,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   const groupedEntries = useMemo(() => {
     const groups = {}
     filteredEntries.forEach((entry) => {
-      const group = formatEntryDate(entry.created_at)
+      const group = formatEntryDate(entry.date || entry.created_at)
       if (!groups[group]) groups[group] = []
       groups[group].push(entry)
     })
@@ -539,14 +550,14 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   // ============================================================
 
   useEffect(() => {
-    fetchJournal()
-  }, [])
+    if (user?.id && supabase) fetchJournal()
+  }, [user?.id, supabase])
 
   useEffect(() => {
     const handleRestore = event => { if (event.detail?.type === 'journal') fetchJournal() }
     window.addEventListener('discypln:item-restored', handleRestore)
     return () => window.removeEventListener('discypln:item-restored', handleRestore)
-  }, [])
+  }, [user?.id, supabase])
 
   // ============================================================
   //  RENDER
@@ -554,13 +565,13 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
 
   const todayDate = new Date()
   const todayKey = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`
-  const todayEntry = journalEntries.find(entry => (entry.date || entry.created_at?.slice(0, 10)) === todayKey)
+  const todayEntry = journalEntries.find(entry => getJournalDateKey(entry) === todayKey)
   const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   if (journalPage === 'home') return (
     <div className="journal-view journal-home">
       <header className="journal-welcome-head"><div><span className="journal-eyebrow">A MOMENT FOR YOURSELF</span><h1>Your journal.</h1><p>A little space for yourself.</p></div><span className="journal-book-mark">✧</span></header>
       <section className="journal-today-card"><div className="journal-today-meta"><span>{todayLabel}</span><span className="journal-today-dot">TODAY</span></div><h2>{todayEntry ? 'Your thoughts from today' : 'How are you feeling today?'}</h2><p>{todayEntry ? (todayEntry.content || 'You saved a journal entry today.').slice(0, 220) : 'Take a breath. Write down what happened, what mattered, or simply what is on your mind.'}</p><button className="btn btn-primary" onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(todayEntry?.content || ''); setJournalMood(todayEntry?.mood || ''); setJournalTags(todayEntry?.tags || ''); setJournalPage('editor') }}>{todayEntry ? 'Continue today’s entry' : '＋ Write today’s journal'}</button></section>
-      <section className="journal-month-preview"><div><span className="journal-eyebrow">YOUR MONTH</span><h2>{new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><p>{journalEntries.length} saved reflection{journalEntries.length === 1 ? '' : 's'} so far</p></div><div className="journal-date-line">{Array.from({ length: 14 }, (_, index) => { const day = new Date(); day.setDate(day.getDate() - (13 - index)); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; const hasEntry = journalEntries.some(entry => (entry.date || entry.created_at?.slice(0, 10)) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => { setJournalSelectedDate(key); setJournalCalendarMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setJournalPage('list') }}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{day.getDate()}</strong><i /></button> })}</div><button className="journal-list-link" onClick={() => { setGlobalSearch(''); setJournalPage('list') }}>Open calendar <span>→</span></button></section>
+      <section className="journal-month-preview"><div><span className="journal-eyebrow">YOUR MONTH</span><h2>{new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><p>{journalEntries.length} saved reflection{journalEntries.length === 1 ? '' : 's'} so far</p></div><div className="journal-date-line">{Array.from({ length: 14 }, (_, index) => { const day = new Date(); day.setDate(day.getDate() - (13 - index)); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; const hasEntry = journalEntries.some(entry => getJournalDateKey(entry) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => { setJournalSelectedDate(key); setJournalCalendarMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setJournalPage('list') }}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{day.getDate()}</strong><i /></button> })}</div><button className="journal-list-link" onClick={() => { setGlobalSearch(''); setJournalPage('list') }}>Open calendar <span>→</span></button></section>
     </div>
   )
 
@@ -569,7 +580,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     const monthDays = new Date(journalCalendarMonth.getFullYear(), journalCalendarMonth.getMonth() + 1, 0).getDate()
     const mondayOffset = (monthStart.getDay() + 6) % 7
     const dateKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-    const entryDate = entry => entry.date || entry.created_at?.slice(0, 10) || ''
+    const entryDate = entry => getJournalDateKey(entry)
     const entriesForDate = date => journalEntries.filter(entry => entryDate(entry) === date).sort((a, b) => new Date(b.created_at || b.date) - new Date(a.created_at || a.date))
     const selectedEntries = entriesForDate(journalSelectedDate)
     const orderedEntries = [...journalEntries].sort((a, b) => new Date(a.created_at || a.date) - new Date(b.created_at || b.date))
@@ -577,7 +588,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     return (
       <div className={`journal-view journal-archive journal-archive-${journalBrowseMode}`}>
         <div className="journal-subnav"><button onClick={() => setJournalPage('home')}>← Your journal</button><span>YOUR CALENDAR</span><button onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button></div>
-        <header className="journal-archive-head"><div><span className="journal-eyebrow">YOUR PERSONAL RECORD</span><h1>Your journal calendar</h1><p>Choose a day with a dot to revisit what you wrote and the moments you kept.</p></div><div className="journal-archive-count"><strong>{journalEntries.length}</strong><span>ENTRIES</span></div></header>
+        <header className="journal-archive-head"><div><span className="journal-eyebrow">YOUR PERSONAL RECORD</span><h1>Your journal calendar</h1><p>Choose a day with a dot to revisit what you wrote and the moments you kept.</p></div><div className="journal-archive-count"><strong>{loading ? '…' : journalEntries.length}</strong><span>ENTRIES</span></div></header>
         <div className="journal-browse-controls"><button className={journalBrowseMode === 'month' ? 'active' : ''} onClick={() => setJournalBrowseMode('month')}>Calendar</button><button className={journalBrowseMode === 'timeline' ? 'active' : ''} onClick={() => setJournalBrowseMode('timeline')}>Timeline</button></div>
         {journalBrowseMode === 'month' ? (
           <div className="journal-calendar-layout">
@@ -608,7 +619,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
                       return <div className={`journal-year-day ${dayEntries.length ? 'has-entry' : ''} ${selected ? 'is-selected' : ''}`} key={key}>
                         <span className="journal-year-day-number">{dayIndex + 1}</span><span className="journal-year-day-dot" />
                         {dayEntries.length > 0 ? <button className="journal-year-entry-pill" onClick={() => setJournalSelectedDate(selected ? '' : key)}><span>{dayEntries[0].mood || 'Journal entry'}</span><strong>{(dayEntries[0].content || 'Saved reflection').replace(/\s+/g, ' ').slice(0, 76)}</strong>{dayEntries.length > 1 && <small>+{dayEntries.length - 1} more</small>}</button> : <span className="journal-year-empty-day" />}
-                        {selected && dayEntries.length > 0 && <div className="journal-year-expanded">{dayEntries.map(entry => <article key={entry.id}><div><strong>{entry.mood || 'Personal reflection'}</strong><time>{new Date(entry.created_at || `${key}T12:00:00`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></div><p>{entry.content || 'You saved an entry for this day.'}</p>{entry.tags && <small>{entry.tags.split(',').map(tag => tag.trim()).filter(Boolean).join(' · ')}</small>}<button onClick={() => { setJournalEntry(entry.content || ''); setJournalMood(entry.mood || ''); setJournalTags(entry.tags || ''); setJournalPage('editor') }}>Open full entry →</button></article>)}</div>}
+                        {selected && dayEntries.length > 0 && <div className="journal-year-expanded">{dayEntries.map(entry => <article key={entry.id}><div><strong>{entry.mood || 'Personal reflection'}</strong><time>{new Date(entry.created_at || `${key}T12:00:00`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></div><p>{entry.content || 'You saved an entry for this day.'}</p>{entry.tags && <small>{entry.tags.split(',').map(tag => tag.trim()).filter(Boolean).join(' · ')}</small>}<button onClick={() => { setJournalEntry(entry.content || ''); setJournalMood(entry.mood || ''); setJournalTags(entry.tags || ''); setJournalSelectedDate(key); setJournalPage('editor') }}>Open full entry →</button></article>)}</div>}
                       </div>
                     })}
                   </div>
@@ -623,12 +634,12 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
 
   return (
     <div className="journal-view">
-      <div className="journal-subnav"><button onClick={() => setJournalPage('home')}>← Your journal</button><span>{journalPage === 'editor' ? 'TODAY’S ENTRY' : 'YOUR REFLECTIONS'}</span>{journalPage === 'list' && <button onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button>}</div>
+      <div className={`journal-subnav ${journalPage === 'editor' ? 'journal-subnav-editor' : ''}`}>{journalPage !== 'editor' && <button onClick={() => setJournalPage('home')}>← Your journal</button>}<span>{journalPage === 'editor' ? 'TODAY’S ENTRY' : 'YOUR REFLECTIONS'}</span>{journalPage === 'list' && <button onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button>}</div>
       <div className="section-title">{journalPage === 'editor' ? 'Write your journal' : 'Journal list'}</div>
       <div className="section-subtitle">Reflect on your progress and track your growth over time.</div>
 
       {journalPage === 'list' && <div className="journal-browse-controls"><button className={journalBrowseMode === 'month' ? 'active' : ''} onClick={() => setJournalBrowseMode('month')}>Monthly</button><button className={journalBrowseMode === 'timeline' ? 'active' : ''} onClick={() => setJournalBrowseMode('timeline')}>Timeline</button></div>}
-      {journalPage === 'list' && journalBrowseMode === 'month' && <div className="journal-month-strip">{Array.from({ length: 31 }, (_, index) => { const day = new Date(); day.setDate(index + 1); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`; const hasEntry = journalEntries.some(entry => (entry.date || entry.created_at?.slice(0, 10)) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => setGlobalSearch(key)}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{index + 1}</strong><i /></button> })}</div>}
+      {journalPage === 'list' && journalBrowseMode === 'month' && <div className="journal-month-strip">{Array.from({ length: 31 }, (_, index) => { const day = new Date(); day.setDate(index + 1); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`; const hasEntry = journalEntries.some(entry => getJournalDateKey(entry) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => setGlobalSearch(key)}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{index + 1}</strong><i /></button> })}</div>}
 
       {/* ===== MOOD PIE CHART ===== */}
       {hasMoodData && (

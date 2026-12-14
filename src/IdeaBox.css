@@ -550,11 +550,13 @@
 /* Canvas actions sit together in a compact action capsule, not scattered controls. */
 .ib-canvas .idea-node .ib-node-actions { position:absolute; z-index:5; top:7px; right:7px; display:flex; align-items:center; gap:3px; padding:3px; border:1px solid rgba(25,38,51,.12); border-radius:999px; background:rgba(255,255,255,.92); box-shadow:0 3px 10px rgba(20,30,40,.12); opacity:0; transform:translateY(-3px); transition:opacity .16s ease,transform .16s ease; }
 .ib-canvas .idea-node:hover .ib-node-actions,.ib-canvas .idea-node.selected .ib-node-actions,.ib-canvas .idea-node:focus-within .ib-node-actions { opacity:1; transform:translateY(0); }
-.ib-canvas .idea-node .ib-node-actions button { position:static; display:grid; place-items:center; width:27px; height:27px; padding:0; border:0; border-radius:50%; background:transparent; color:#405061; opacity:1; cursor:pointer; transition:background .16s ease,color .16s ease,transform .16s ease; }
-.ib-canvas .idea-node .ib-node-actions button:hover { background:#e9f1f8; color:#1f5f91; }
-.ib-canvas .idea-node .ib-node-actions button:active { transform:scale(.88); }
-.ib-canvas .idea-node .ib-node-actions button:active svg { animation:ib-icon-tap .32s ease; }
-.ib-canvas .idea-node .ib-node-actions svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.ib-canvas .idea-node .ib-node-actions button { position:static; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:30px; height:29px; padding:0 9px; border:1px solid transparent; border-radius:999px; background:transparent; color:#405061; opacity:1; cursor:pointer; font-size:10px; font-weight:750; transition:background .18s ease,color .18s ease,transform .18s ease,border-color .18s ease; }
+.ib-canvas .idea-node .ib-node-actions button:hover { background:#e9f1f8; border-color:#d6e4f0; color:#1f5f91; }
+.ib-canvas .idea-node .ib-node-actions button:active { transform:scale(.92); }
+.ib-canvas .idea-node .ib-node-actions button:active svg { animation:ib-icon-tap .38s ease; }
+.ib-canvas .idea-node .ib-node-actions svg { flex:0 0 auto; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.ib-canvas .idea-node .ib-node-actions .ib-node-delete:hover { color:#b42332; background:#fff0f0; border-color:#f3d4d4; }
+.ib-canvas .idea-node .ib-node-actions span { line-height:1; }
 .ib-canvas .idea-node .ib-node-actions .ib-node-delete:hover { color:#b42332; background:#fff0f0; }
 @keyframes ib-icon-tap { 0%{transform:rotate(0) scale(1)} 35%{transform:rotate(-13deg) scale(1.18)} 70%{transform:rotate(8deg) scale(.94)} 100%{transform:rotate(0) scale(1)} }
 
@@ -565,5 +567,10 @@
   .ib-depth-nav { gap:5px; padding-bottom:9px; }
   .ib-depth-pill { min-height:32px; padding:7px 10px; font-size:10px; }
   .ib-canvas .idea-node .ib-node-actions { opacity:1; transform:none; }
-  .ib-canvas .idea-node .ib-node-actions button { width:25px; height:25px; }
+  .ib-canvas .idea-node .ib-node-actions button { width:auto; min-width:25px; height:25px; }
 }
+
+@keyframes ib-icon-tap { 0%{transform:rotate(0) scale(1)} 45%{transform:rotate(-13deg) scale(1.16)} 100%{transform:rotate(0) scale(1)} }
+@media (max-width:560px){.ib-canvas .idea-node .ib-node-actions{gap:2px;padding:2px}.ib-canvas .idea-node .ib-node-actions button{height:26px;padding:0 7px;font-size:9px}.ib-canvas .idea-node .ib-node-actions svg{width:12px;height:12px}}
+
+@media(prefers-reduced-motion:reduce){.ib-canvas .idea-node .ib-node-actions button,.ib-canvas .idea-node .ib-node-actions svg{transition:none;animation:none!important}}

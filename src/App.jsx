@@ -826,7 +826,7 @@ export default function App() {
             <button onClick={() => setShowTrashModal(true)} className="btn btn-ghost btn-icon header-quick-action" aria-label="Open Trash" title="Trash">
               <IconTrash size={18} />
             </button>
-            <button onClick={() => { const themes = ['dark', 'light', 'amber', 'solarized']; setThemeMode(themes[(themes.indexOf(themeMode) + 1) % themes.length]) }} className="btn btn-ghost btn-icon header-quick-action" aria-label={`Switch theme; current ${getThemeName()}`} title={getThemeName()}>
+            <button onClick={() => { const themes = ['dark', 'light', 'amber', 'solarized']; setThemeMode(themes[(themes.indexOf(themeMode) + 1) % themes.length]) }} className="btn btn-ghost btn-icon header-quick-action header-theme-action" aria-label={`Switch theme; current ${getThemeName()}`} title={getThemeName()}>
               {getThemeIcon()}
             </button>
             <button onClick={() => setShowUserMenu(!showUserMenu)} className="btn btn-ghost btn-icon" aria-label="Open account menu">

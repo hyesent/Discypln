@@ -1664,3 +1664,29 @@ body {
 .app-depth-nav button:hover { border-color:var(--brand-blue); color:var(--text-primary); }
 .app-depth-nav button:active { transform:scale(.96); }
 .app-depth-current { background:var(--accent-soft); color:var(--text-primary); font-weight:800; }
+
+
+/* Notes tool dock: four clear tool families with a full-width More Tools row. */
+.notes-tool-dock{display:flex;flex-direction:column;gap:9px;margin-top:12px;padding:12px;border:1px solid var(--glass-border);border-radius:var(--radius-lg);background:var(--glass-bg)}
+.notes-tool-categories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.notes-tool-category,.notes-more-tools{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:9px 10px;border:1px solid var(--glass-border);border-radius:13px;background:var(--surface-raised,var(--glass-bg));color:var(--text-primary);font-family:var(--font-family);font-size:11px;font-weight:650;line-height:1.2;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease}
+.notes-tool-category svg,.notes-more-tools svg{width:19px;height:19px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.notes-tool-category:hover,.notes-more-tools:hover{border-color:var(--brand-blue);background:var(--glass-bg-hover);box-shadow:0 5px 15px rgba(0,0,0,.08);transform:translateY(-1px)}
+.notes-tool-category:active,.notes-more-tools:active{transform:scale(.97)}
+.notes-tool-category:active svg,.notes-more-tools:active svg{transform:rotate(-12deg) scale(1.12)}
+.notes-more-tools{width:100%;justify-content:flex-start;min-height:52px;padding:10px 14px}
+.notes-more-tools small{margin-left:auto;color:var(--text-tertiary);font-size:10px;font-weight:450;text-align:right}
+.notes-tools-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.notes-tools-grid>.btn{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:43px;padding:9px 10px;font-size:11px;border:1px solid var(--glass-border)}
+.notes-tool-setting{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--glass-border);border-radius:10px;color:var(--text-secondary);font-size:11px;font-weight:700}
+.notes-tool-setting select{width:100%;min-width:0;padding:7px;border:1px solid var(--glass-border);border-radius:8px;background:var(--bg-secondary);color:var(--text-primary)}
+.notes-tool-hint{grid-column:1/-1;margin:0;color:var(--text-tertiary);font-size:11px;line-height:1.5}
+/* Reading and focus can coexist: keep Save in the fixed focus bar and give the paper room below it. */
+.notes-focus-active>.app-depth-nav{display:none}
+.notes-focus-active .notes-reading-paper{margin:76px auto 24px;max-width:900px}
+.notes-focus-active .notes-reading-paper pre,.notes-reading-markdown pre,.notes-reading-code pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden;max-width:100%}
+.notes-reading-markdown pre code,.notes-reading-code pre code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.header-theme-action:active svg{animation:theme-icon-spin .52s cubic-bezier(.2,.8,.2,1)}
+@keyframes theme-icon-spin{0%{transform:rotate(0) scale(1)}55%{transform:rotate(190deg) scale(1.14)}100%{transform:rotate(360deg) scale(1)}}
+@media(max-width:620px){.notes-tool-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.notes-more-tools{flex-wrap:wrap}.notes-more-tools small{width:100%;margin-left:27px;text-align:left}.notes-tools-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.notes-tool-category,.notes-more-tools,.notes-tool-category svg,.notes-more-tools svg{transition:none}.header-theme-action:active svg{animation:none}}

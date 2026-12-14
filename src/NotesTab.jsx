@@ -1,7 +1,6 @@
 // ============================================================
 //  NOTES TAB — Full Notes Management
-//  Minimal Toolbar: Voice to Text, Image to Text, Grammar, More
-//  Everything else in More modal
+//  Grouped toolbar: Writing, Advanced, Design, Attachments and More
 //  Storage: Supabase (text) + IndexedDB (files)
 // ============================================================
 
@@ -300,8 +299,8 @@ const IconHeading3 = ({ size = 20 }) => (
 // ============================================================
 
 const CODE_LANGUAGES = [
-  'javascript', 'typescript', 'jsx', 'tsx', 'python', 'html', 'css',
-  'json', 'yaml', 'sql', 'bash', 'php', 'java', 'c', 'cpp',
+  'javascript', 'typescript', 'jsx', 'tsx', 'python', 'html', 'xml', 'svg', 'css', 'scss', 'less',
+  'json', 'yaml', 'toml', 'sql', 'graphql', 'bash', 'dockerfile', 'php', 'java', 'c', 'cpp',
   'csharp', 'go', 'rust', 'ruby', 'swift', 'kotlin', 'markdown'
 ]
 
@@ -477,7 +476,11 @@ const formatCode = (code, language) => {
       jsx: 'babel',
       tsx: 'typescript',
       html: 'html',
+      xml: 'html',
+      svg: 'html',
       css: 'postcss',
+      scss: 'postcss',
+      less: 'postcss',
       json: 'json',
     }
     const parser = parserMap[language] || 'babel'
@@ -773,6 +776,7 @@ export default function NotesTab({
 
   // ===== MODALS =====
   const [showToolbarModal, setShowToolbarModal] = useState(false)
+  const [toolbarCategory, setToolbarCategory] = useState('more')
   const [showTranslationModal, setShowTranslationModal] = useState(false)
   const [targetLang, setTargetLang] = useState('fr')
   const [translatedText, setTranslatedText] = useState('')
@@ -1153,42 +1157,152 @@ export default function NotesTab({
 
   const exportCurrentNoteAsImage = () => {
     const heading = title.trim() || 'Untitled note'
-    const body = [noteText.trim(), ...codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).map(block => `\n\`\`\`${block.language}\n${block.title || ''}\n${block.code}\n\`\`\``)].filter(Boolean).join('\n\n')
+    const width = 1200
+    const pad = 84
+    const contentWidth = width - pad * 2
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d')
     if (!ctx) return showToast('Image export is unavailable in this browser.', 'error')
-    const width = 1200, pad = 88, textWidth = width - pad * 2
-    const plainLines = []
-    let inCode = false
-    body.split('\n').forEach(line => {
-      if (line.trim().startsWith('```')) { inCode = !inCode; plainLines.push({ text: '', code: inCode }); return }
-      const clean = inCode ? line : line.replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '• ').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1')
-      const font = inCode ? '22px ui-monospace, monospace' : '25px Arial, sans-serif'
+
+    // Convert Markdown into measured visual lines. Code is wrapped by character,
+    // not words, so long SVG path attributes and minified source never overflow.
+    const rows = []
+    const codeFont = '21px ui-monospace, SFMono-Regular, Consolas, monospace'
+    const bodyFont = '25px Arial, sans-serif'
+    const wrapMeasured = (value, maxWidth, font, preserveIndent = false) => {
       ctx.font = font
-      const words = clean.split(/\s+/)
-      let current = ''
-      words.forEach(word => { const test = current ? `${current} ${word}` : word; if (ctx.measureText(test).width > textWidth - (inCode ? 48 : 0) && current) { plainLines.push({ text: current, code: inCode }); current = word } else current = test })
-      plainLines.push({ text: current, code: inCode })
+      const source = String(value ?? '').replace(/\t/g, '  ')
+      if (!source) return ['']
+      const indent = preserveIndent ? (source.match(/^\s*/) || [''])[0] : ''
+      const text = preserveIndent ? source.slice(indent.length) : source
+      const output = []
+      let line = indent
+      for (const char of text) {
+        if (ctx.measureText(line + char).width > maxWidth && line.trim().length) {
+          output.push(line)
+          line = indent + char
+        } else {
+          line += char
+        }
+      }
+      output.push(line)
+      return output
+    }
+    const pushCode = (code, label = '') => {
+      if (label) rows.push({ type: 'code-label', text: label })
+      String(code || '').replace(/\r/g, '').split('\n').forEach(line => {
+        wrapMeasured(line, contentWidth - 42, codeFont, true).forEach(part => rows.push({ type: 'code', text: part }))
+      })
+    }
+    const pushMarkdown = (markdown) => {
+      let inCode = false
+      let codeLanguage = ''
+      let codeLines = []
+      String(markdown || '').replace(/\r/g, '').split('\n').forEach(line => {
+        const fence = line.trim().match(/^```\s*([\w+-]*)/)
+        if (fence && !inCode) {
+          inCode = true
+          codeLanguage = fence[1] || 'CODE'
+          codeLines = []
+          return
+        }
+        if (line.trim().startsWith('```') && inCode) {
+          rows.push({ type: 'code-start', label: codeLanguage.toUpperCase() })
+          codeLines.forEach(codeLine => wrapMeasured(codeLine, contentWidth - 42, codeFont, true).forEach(part => rows.push({ type: 'code', text: part })))
+          rows.push({ type: 'code-end' })
+          inCode = false
+          return
+        }
+        if (inCode) { codeLines.push(line); return }
+        const isHeading = /^(#{1,6})\s+/.test(line)
+        const clean = line
+          .replace(/^#{1,6}\s+/, '')
+          .replace(/^\s*[-*+]\s+/, '• ')
+          .replace(/^\s*>\s?/, '“')
+          .replace(/\*\*(.*?)\*\*/g, '$1')
+          .replace(/\*(.*?)\*/g, '$1')
+          .replace(/`([^`]+)`/g, '$1')
+        if (!clean.trim()) { rows.push({ type: 'space' }); return }
+        const type = isHeading ? 'heading' : 'text'
+        wrapMeasured(clean, contentWidth, isHeading ? '700 29px Arial, sans-serif' : bodyFont).forEach(part => rows.push({ type, text: part }))
+      })
+      if (inCode) {
+        rows.push({ type: 'code-start', label: codeLanguage.toUpperCase() })
+        codeLines.forEach(codeLine => wrapMeasured(codeLine, contentWidth - 42, codeFont, true).forEach(part => rows.push({ type: 'code', text: part })))
+        rows.push({ type: 'code-end' })
+      }
+    }
+
+    pushMarkdown(noteText)
+    codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).forEach(block => {
+      rows.push({ type: 'space' })
+      rows.push({ type: 'code-start', label: (block.language || 'code').toUpperCase(), title: block.title || '' })
+      String(block.code).replace(/\r/g, '').split('\n').forEach(line => wrapMeasured(line, contentWidth - 42, codeFont, true).forEach(part => rows.push({ type: 'code', text: part })))
+      rows.push({ type: 'code-end' })
     })
-    let height = 250
-    plainLines.forEach(line => { height += line.code ? 37 : 43 })
-    height = Math.max(700, Math.min(9000, height + pad))
-    canvas.width = width; canvas.height = height
+
+    // Calculate full document height before drawing; avoid the former 9,000px
+    // cap which could silently crop long notes.
+    let titleLines = []
+    ctx.font = '700 48px Arial, sans-serif'
+    titleLines = wrapMeasured(heading, contentWidth, '700 48px Arial, sans-serif')
+    let height = 190 + titleLines.length * 62
+    rows.forEach(row => {
+      if (row.type === 'space') height += 20
+      else if (row.type === 'heading') height += 48
+      else if (row.type === 'text') height += 43
+      else if (row.type === 'code-start') height += row.title ? 58 : 42
+      else if (row.type === 'code') height += 34
+      else if (row.type === 'code-end') height += 18
+      else if (row.type === 'code-label') height += 34
+    })
+    height += 95
+    if (height > 30000) return showToast('This note is too long for a single image. Shorten it or export it as a document.', 'error')
+    canvas.width = width
+    canvas.height = Math.max(700, height)
+
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, width, height)
     ctx.fillStyle = '#64748b'; ctx.font = '700 17px Arial'; ctx.fillText('DISCYPLN  /  NOTE', pad, 66)
-    ctx.fillStyle = '#111827'; ctx.font = '700 48px Arial';
-    const titleWords = heading.split(/\s+/); let titleLine = '', titleY = 145
-    titleWords.forEach(word => { const test = titleLine ? `${titleLine} ${word}` : word; if (ctx.measureText(test).width > textWidth && titleLine) { ctx.fillText(titleLine, pad, titleY); titleY += 58; titleLine = word } else titleLine = test })
-    if (titleLine) ctx.fillText(titleLine, pad, titleY)
-    let y = titleY + 70
-    ctx.fillStyle = '#94a3b8'; ctx.fillRect(pad, y - 25, textWidth, 2); y += 30
-    plainLines.forEach(line => {
-      if (line.code) { ctx.fillStyle = '#f1f5f9'; ctx.fillRect(pad, y - 26, textWidth, 34); ctx.fillStyle = '#334155'; ctx.font = '21px ui-monospace, monospace'; ctx.fillText(line.text, pad + 20, y); y += 37 }
-      else { ctx.fillStyle = '#273449'; ctx.font = '25px Arial, sans-serif'; ctx.fillText(line.text, pad, y); y += 43 }
+    ctx.fillStyle = '#111827'; ctx.font = '700 48px Arial'
+    let y = 132
+    titleLines.forEach(line => { ctx.fillText(line, pad, y); y += 62 })
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(pad, y + 3, contentWidth, 2); y += 42
+
+    let inCodePanel = false
+    const closeCodePanel = () => { if (inCodePanel) { y += 18; inCodePanel = false } }
+    rows.forEach(row => {
+      if (row.type === 'space') { closeCodePanel(); y += 20; return }
+      if (row.type === 'code-start') {
+        closeCodePanel()
+        inCodePanel = true
+        ctx.fillStyle = '#111827'; ctx.fillRect(pad, y - 25, contentWidth, 38)
+        ctx.fillStyle = '#9fb4cc'; ctx.font = '700 13px Arial'
+        const label = row.title ? `${row.label}  ·  ${row.title}` : row.label
+        ctx.fillText(label, pad + 18, y)
+        y += 38
+        return
+      }
+      if (row.type === 'code-end') { closeCodePanel(); return }
+      if (row.type === 'code-label') { closeCodePanel(); ctx.fillStyle = '#334155'; ctx.font = '700 16px Arial'; ctx.fillText(row.text, pad, y); y += 34; return }
+      if (row.type === 'code') {
+        if (!inCodePanel) { inCodePanel = true; ctx.fillStyle = '#111827'; ctx.fillRect(pad, y - 25, contentWidth, 34) }
+        ctx.fillStyle = '#111827'; ctx.fillRect(pad, y - 25, contentWidth, 34)
+        ctx.fillStyle = '#e5edf7'; ctx.font = codeFont
+        ctx.fillText(row.text, pad + 20, y, contentWidth - 40)
+        y += 34
+        return
+      }
+      closeCodePanel()
+      if (row.type === 'heading') { ctx.fillStyle = '#17202c'; ctx.font = '700 29px Arial, sans-serif'; y += 5; ctx.fillText(row.text, pad, y); y += 43 }
+      else { ctx.fillStyle = '#273449'; ctx.font = bodyFont; ctx.fillText(row.text, pad, y); y += 43 }
     })
+    closeCodePanel()
     ctx.fillStyle = '#94a3b8'; ctx.font = '16px Arial'; ctx.fillText(new Date().toLocaleDateString(), pad, height - 42)
-    const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = `${heading.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() || 'note'}.png`; a.click()
-    showToast('Note image downloaded with its title and contents.', 'success')
+    const a = document.createElement('a')
+    a.href = canvas.toDataURL('image/png')
+    a.download = `${heading.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() || 'note'}.png`
+    a.click()
+    showToast('Note image downloaded with the full title, content and wrapped code.', 'success')
   }
 
   const exportSelectedNotes = () => {
@@ -1808,6 +1922,17 @@ export default function NotesTab({
       setNoteText(newText)
       setHasUnsavedChanges(true)
     }
+  }
+
+  const insertMarkdownLine = (prefix, placeholder = 'Write here') => {
+    const textarea = document.querySelector('.note-textarea')
+    if (!textarea) return
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    const selectedText = noteText.substring(start, end) || placeholder
+    const newText = noteText.substring(0, start) + `${prefix}${selectedText}` + noteText.substring(end)
+    setNoteText(newText)
+    setHasUnsavedChanges(true)
   }
 
   // ============================================================
@@ -2594,7 +2719,7 @@ export default function NotesTab({
   // ============================================================
 
   return (
-    <div className={embedded ? 'notes-editor-embedded' : ''} style={{
+    <div className={`${embedded ? 'notes-editor-embedded ' : ''}${focusMode ? 'notes-focus-active ' : ''}${readingMode ? 'notes-read-active' : ''}`} style={{
       maxWidth: focusMode ? '100%' : '900px',
       margin: '0 auto',
       padding: focusMode ? '0' : '0'
@@ -2654,8 +2779,7 @@ export default function NotesTab({
       {readingMode && <article className="notes-reading-paper">
         <div className="notes-reading-meta">DISCYPLN NOTES <span>{new Date().toLocaleDateString()}</span></div>
         <h1>{title.trim() || 'Untitled note'}</h1>
-        {noteText.trim() ? <div className="notes-reading-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>{noteText}</ReactMarkdown></div> : <p className="notes-reading-empty">This note is empty. Switch back to editing to start writing.</p>}
-        {codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).map(block => <section className="notes-reading-code" key={block.id}><header><strong>{block.title || 'Code block'}</strong><span>{block.language}</span></header><pre><code>{block.code}</code></pre></section>)}
+        {(noteText.trim() || codeBlocks.some(block => block.code?.trim())) ? <div className="notes-reading-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { aliases: { xml: ['svg'] } }]]}>{[noteText.trim(), ...codeBlocks.filter(block => block.code?.trim() && !noteText.includes(block.code)).map(block => `${block.title ? `**${block.title}**\n\n` : ''}\`\`\`${block.language || 'text'}\n${block.code}\n\`\`\``)].filter(Boolean).join('\n\n')}</ReactMarkdown></div> : <p className="notes-reading-empty">This note is empty. Switch back to editing to start writing.</p>}
         {fileData.length > 0 && <div className="notes-reading-files"><strong>Attachments</strong>{fileData.map(file => <span key={file.id}>{file.name}</span>)}</div>}
       </article>}
 
@@ -2699,38 +2823,7 @@ export default function NotesTab({
           >
             <IconStar size={18} filled={editingNote ? favorites.includes(editingNote.id) : false} />
           </button>
-          <button
-            onClick={() => setShowTemplateModal(true)}
-            className="btn btn-ghost btn-sm"
-            style={{ padding: '4px 10px', fontSize: '12px' }}
-          >
-            Templates
-          </button>
-          {/* Font Settings */}
-          <select
-            value={fontFamily}
-            onChange={(e) => { setFontFamily(e.target.value); setHasUnsavedChanges(true) }}
-            className="select"
-            style={{ width: 'auto', padding: '4px 8px', fontSize: '11px', height: '28px' }}
-          >
-            {BODY_FONTS.map(f => <option key={f} value={f}>{f}</option>)}
-          </select>
-          <select
-            value={fontSize}
-            onChange={(e) => { setFontSize(e.target.value); setHasUnsavedChanges(true) }}
-            className="select"
-            style={{ width: 'auto', padding: '4px 8px', fontSize: '11px', height: '28px' }}
-          >
-            {FONT_SIZES.map(s => <option key={s} value={s}>{s}px</option>)}
-          </select>
-          <select
-            value={titleFont}
-            onChange={(e) => { setTitleFont(e.target.value); setHasUnsavedChanges(true) }}
-            className="select"
-            style={{ width: 'auto', padding: '4px 8px', fontSize: '11px', height: '28px' }}
-          >
-            {TITLE_FONTS.map(f => <option key={f} value={f}>{f}</option>)}
-          </select>
+
         </div>
 
         {/* Main Text Area */}
@@ -2772,97 +2865,15 @@ export default function NotesTab({
           </div>
         </div>
 
-        {/* ===== TOOLBAR — Only 4 buttons ===== */}
-        <div style={{
-          display: 'flex',
-          gap: '8px',
-          marginTop: '12px',
-          flexWrap: 'wrap',
-          padding: '12px',
-          background: 'var(--glass-bg)',
-          borderRadius: 'var(--radius-lg)',
-          border: '1px solid var(--glass-border)',
-          justifyContent: 'center'
-        }}>
-          {/* Voice to Text */}
-          <button
-            onClick={toggleVoiceToText}
-            className={`btn ${isListening ? 'btn-danger' : 'btn-primary'}`}
-            style={{
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: '10px 14px',
-              minWidth: '70px',
-              gap: '4px',
-              fontSize: '11px',
-              borderRadius: 'var(--radius-md)',
-              background: isListening ? '#EF4444' : 'var(--gradient-primary)',
-              color: '#fff',
-              border: 'none'
-            }}
-          >
-            {isListening ? <IconMicOff size={20} /> : <IconMic size={20} />}
-            <span style={{ fontSize: '10px', fontWeight: 500 }}>
-              {isListening ? 'Stop' : 'Voice to Text'}
-            </span>
-          </button>
-
-          {/* Image to Text */}
-          <button
-            onClick={() => imageInputRef.current?.click()}
-            className="btn btn-ghost"
-            style={{
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: '10px 14px',
-              minWidth: '70px',
-              gap: '4px',
-              fontSize: '11px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--glass-border)'
-            }}
-          >
-            <IconImage size={20} />
-            <span style={{ fontSize: '10px', fontWeight: 500 }}>Image to Text</span>
-          </button>
-
-          {/* Grammar */}
-          <button
-            onClick={checkGrammar}
-            className="btn btn-ghost"
-            style={{
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: '10px 14px',
-              minWidth: '70px',
-              gap: '4px',
-              fontSize: '11px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--glass-border)'
-            }}
-          >
-            <IconSparkle size={20} />
-            <span style={{ fontSize: '10px', fontWeight: 500 }}>Grammar</span>
-          </button>
-
-          {/* More */}
-          <button
-            onClick={() => setShowToolbarModal(true)}
-            className="btn btn-ghost"
-            style={{
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: '10px 14px',
-              minWidth: '70px',
-              gap: '4px',
-              fontSize: '11px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--glass-border)'
-            }}
-          >
-            <IconMenuDots size={20} />
-            <span style={{ fontSize: '10px', fontWeight: 500 }}>More</span>
-          </button>
+        {/* ===== ORGANIZED TOOL GROUPS ===== */}
+        <div className="notes-tool-dock" aria-label="Note tools">
+          <div className="notes-tool-categories">
+            <button type="button" className="notes-tool-category" onClick={() => { setToolbarCategory('writing'); setShowToolbarModal(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5 5.5 15 16.8 3.7a2 2 0 0 1 2.8 2.8L8.3 17.8 4 19.5Z"/><path d="m14.8 5.7 3.5 3.5M4 21h16"/></svg><span>Writing Tools</span></button>
+            <button type="button" className="notes-tool-category" onClick={() => { setToolbarCategory('advanced'); setShowToolbarModal(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="4"/></svg><span>Advanced Tools</span></button>
+            <button type="button" className="notes-tool-category" onClick={() => { setToolbarCategory('design'); setShowToolbarModal(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 15.5 4.5a2.1 2.1 0 0 1 3.4 2.4L8 21H4v-1Z"/><path d="m13 8 3 2M4 21h16"/></svg><span>Design Tools</span></button>
+            <button type="button" className="notes-tool-category" onClick={() => fileInputRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10Z"/><path d="M13 3v7h7M8 15h8m-8 3h6"/></svg><span>Attachments</span></button>
+          </div>
+          <button type="button" className="notes-more-tools" onClick={() => { setToolbarCategory('more'); setShowToolbarModal(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More Tools</span><small>Templates, translation, code blocks, export and other actions</small></button>
         </div>
 
         {/* ===== FILE ATTACHMENTS DISPLAY ===== */}
@@ -3069,63 +3080,48 @@ export default function NotesTab({
         {/* Toolbar Modal */}
         {showToolbarModal && (
           <div className="stats-modal-overlay" onClick={() => setShowToolbarModal(false)}>
-            <div className="stats-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '500px' }}>
+            <div className="stats-modal notes-tools-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px' }}>
               <div className="stats-modal-header">
-                <div className="stats-modal-title">All Tools</div>
-                <button className="stats-modal-close" onClick={() => setShowToolbarModal(false)}>
-                  <IconX />
-                </button>
+                <div className="stats-modal-title">{({ writing: 'Writing Tools', advanced: 'Advanced Tools', design: 'Design Tools', more: 'More Tools' })[toolbarCategory]}</div>
+                <button className="stats-modal-close" onClick={() => setShowToolbarModal(false)}><IconX /></button>
               </div>
-              <div className="stats-modal-content" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                <button onClick={insertBold} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconBold size={20} /> Bold
-                </button>
-                <button onClick={insertItalic} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconItalic size={20} /> Italic
-                </button>
-                <button onClick={insertLink} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconLink size={20} /> Link
-                </button>
-                <button onClick={insertH1} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconH1 size={20} /> Heading 1
-                </button>
-                <button onClick={insertH2} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconH2 size={20} /> Heading 2
-                </button>
-                <button onClick={insertH3} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconH3 size={20} /> Heading 3
-                </button>
-                <button onClick={addCodeBlock} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconCodeBlock size={20} /> Code Block
-                </button>
-                <button onClick={() => audioInputRef.current?.click()} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconMic size={20} /> Add Audio
-                </button>
-                <button onClick={() => fileInputRef.current?.click()} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconAttach size={20} /> Attach
-                </button>
-                <button onClick={() => setShowTemplateModal(true)} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconCopy size={20} /> Templates
-                </button>
-                <button onClick={() => setShowTranslationModal(true)} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconTranslate size={20} /> Translate
-                </button>
-                <button onClick={() => setFocusMode(!focusMode)} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  {focusMode ? <IconX size={20} /> : <IconRefresh size={20} />}
-                  {focusMode ? 'Exit Focus' : 'Focus'}
-                </button>
-                <button onClick={() => {
-                  exportNoteAsMarkdown({ title: title || 'Untitled', content: noteText })
-                  setShowToolbarModal(false)
-                }} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconSave size={20} /> Export MD
-                </button>
-                <button onClick={() => setShowHelpModal(true)} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconHelp size={20} /> Help
-                </button>
-                <button onClick={() => setShowToolbarModal(false)} className="btn btn-ghost" style={{ flexDirection: 'column', padding: '12px', fontSize: '12px', gap: '4px' }}>
-                  <IconX size={20} /> Close
-                </button>
+              <div className="stats-modal-content notes-tools-grid">
+                {(toolbarCategory === 'writing' || toolbarCategory === 'more') && <>
+                  <button onClick={insertBold} className="btn btn-ghost"><IconBold size={20} /> Bold</button>
+                  <button onClick={insertItalic} className="btn btn-ghost"><IconItalic size={20} /> Italic</button>
+                  <button onClick={insertLink} className="btn btn-ghost"><IconLink size={20} /> Link</button>
+                  <button onClick={insertH1} className="btn btn-ghost"><IconH1 size={20} /> Heading 1</button>
+                  <button onClick={insertH2} className="btn btn-ghost"><IconH2 size={20} /> Heading 2</button>
+                  <button onClick={insertH3} className="btn btn-ghost"><IconH3 size={20} /> Heading 3</button>
+                  <button onClick={() => insertMarkdownLine('#### ', 'Heading 4')} className="btn btn-ghost">H4 · Heading 4</button>
+                  <button onClick={() => insertMarkdownLine('##### ', 'Heading 5')} className="btn btn-ghost">H5 · Heading 5</button>
+                  <button onClick={() => insertMarkdownLine('###### ', 'Heading 6')} className="btn btn-ghost">H6 · Heading 6</button>
+                  <button onClick={() => insertMarkdownLine('• ', 'List item')} className="btn btn-ghost">Bullet list</button>
+                  <button onClick={() => insertMarkdownLine('1. ', 'List item')} className="btn btn-ghost">Numbered list</button>
+                  <button onClick={() => insertMarkdownLine('- [ ] ', 'Task item')} className="btn btn-ghost">Checklist</button>
+                  <button onClick={() => insertMarkdownLine('> ', 'Quote')} className="btn btn-ghost">Blockquote</button>
+                  <button onClick={() => insertMarkdownLine('---\n', '')} className="btn btn-ghost">Divider</button>
+                  <button onClick={addCodeBlock} className="btn btn-ghost"><IconCodeBlock size={20} /> Code Block</button>
+                  <button onClick={() => setShowTemplateModal(true)} className="btn btn-ghost"><IconCopy size={20} /> Templates</button>
+                  <button onClick={() => { setFocusMode(value => !value); setShowToolbarModal(false) }} className="btn btn-ghost">{focusMode ? <IconX size={20} /> : <IconRefresh size={20} />}{focusMode ? 'Exit Focus' : 'Focus'}</button>
+                </>}
+                {(toolbarCategory === 'advanced' || toolbarCategory === 'more') && <>
+                  <button onClick={() => { setShowToolbarModal(false); toggleVoiceToText() }} className="btn btn-ghost"><IconMic size={20} /> Speech to Text</button>
+                  <button onClick={() => { setShowToolbarModal(false); imageInputRef.current?.click() }} className="btn btn-ghost"><IconImage size={20} /> OCR · Image to Text</button>
+                  <button onClick={() => { setShowToolbarModal(false); checkGrammar() }} className="btn btn-ghost"><IconSparkle size={20} /> Grammar Check</button>
+                  <button onClick={() => { setShowToolbarModal(false); setShowTranslationModal(true) }} className="btn btn-ghost"><IconTranslate size={20} /> Translate</button>
+                </>}
+                {(toolbarCategory === 'design' || toolbarCategory === 'more') && <>
+                  <label className="notes-tool-setting">Body font<select value={fontFamily} onChange={event => { setFontFamily(event.target.value); setHasUnsavedChanges(true) }}>{BODY_FONTS.map(font => <option key={font} value={font}>{font}</option>)}</select></label>
+                  <label className="notes-tool-setting">Text size<select value={fontSize} onChange={event => { setFontSize(event.target.value); setHasUnsavedChanges(true) }}>{FONT_SIZES.map(size => <option key={size} value={size}>{size}px</option>)}</select></label>
+                  <label className="notes-tool-setting">Title font<select value={titleFont} onChange={event => { setTitleFont(event.target.value); setHasUnsavedChanges(true) }}>{TITLE_FONTS.map(font => <option key={font} value={font}>{font}</option>)}</select></label>
+                  <p className="notes-tool-hint">Typography settings apply to the note surface and are saved with the note.</p>
+                </>}
+                {toolbarCategory === 'more' && <>
+                  <button onClick={() => { exportNoteAsMarkdown({ title: title || 'Untitled', content: noteText }); setShowToolbarModal(false) }} className="btn btn-ghost"><IconSave size={20} /> Export Markdown</button>
+                  <button onClick={() => { setShowToolbarModal(false); setShowHelpModal(true) }} className="btn btn-ghost"><IconHelp size={20} /> Help & shortcuts</button>
+                  <button onClick={() => { setShowToolbarModal(false); audioInputRef.current?.click() }} className="btn btn-ghost"><IconMic size={20} /> Add audio</button>
+                </>}
               </div>
             </div>
           </div>
