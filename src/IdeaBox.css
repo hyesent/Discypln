@@ -455,3 +455,26 @@
   .ib-canvas .idea-node-chart { width: 218px; min-width: 205px; max-width: 225px; }
   .ib-canvas .idea-node-diagram { width: 225px; min-width: 205px; max-width: 235px; }
 }
+
+/* Unified visual home: Journey is managed in the Journeys collection, not duplicated as a feature tile. */
+.ib-home-grid { grid-template-columns: minmax(0, 1fr); }
+.ib-home-grid .ib-feature-card { min-height: 150px; display: grid; grid-template-columns: minmax(100px, 190px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 18px; align-items: start; }
+.ib-home-grid .ib-feature-art { grid-row: 1 / 4; height: 100%; min-height: 116px; }
+.ib-home-grid .ib-feature-card strong { margin-top: 2px; font-size: 16px; }
+.ib-home-grid .ib-feature-card small { max-width: 520px; font-size: 12px; }
+.ih-journey-card-wrap { position: relative; display: flex; align-items: center; gap: 8px; }
+.ih-journey-card-wrap .ih-journey-card { flex: 1; min-width: 0; }
+.ih-journey-delete { width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid var(--glass-border); border-radius: 10px; background: var(--glass-bg); color: var(--text-tertiary); font-size: 19px; cursor: pointer; }
+.ih-journey-delete:hover { color: #d66b72; border-color: rgba(214,107,114,.45); }
+@media (max-width: 560px) { .ib-home-grid .ib-feature-card { grid-template-columns: 1fr; } .ib-home-grid .ib-feature-art { grid-row: auto; min-height: 82px; } }
+
+.ib-canvas .idea-node { box-sizing: border-box; }
+.ib-canvas .idea-node .ib-node-resize { position: absolute; right: 4px; bottom: 4px; top: auto; width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid rgba(0,0,0,.13); border-radius: 6px; background: rgba(255,255,255,.86); color: #43505c; cursor: nwse-resize; opacity: 0; z-index: 5; touch-action: none; }
+.ib-canvas .idea-node:hover .ib-node-resize, .ib-canvas .idea-node.selected .ib-node-resize { opacity: 1; }
+@media (pointer: coarse) { .ib-canvas .idea-node .ib-node-resize { opacity: 1; width: 27px; height: 27px; } }
+.ih-journey-card-wrap { padding: 3px; border-radius: 16px; background: linear-gradient(135deg, color-mix(in srgb,var(--glass-border) 80%,transparent), transparent); }
+.ih-journey-card-wrap .ih-journey-card { min-height: 76px; border-radius: 13px; background: var(--glass-bg); }
+.ih-journey-progress { display:block; width:min(100%,260px); height:4px; margin-top:4px; overflow:hidden; border-radius:99px; background:var(--surface-raised); }
+.ih-journey-progress i { display:block; height:100%; border-radius:inherit; background:var(--brand-blue); }
+.ih-capture-banner { background:var(--glass-bg); border-color:var(--glass-border); }
+.ih-capture-icon { display:grid; place-items:center; width:43px; height:43px; border-radius:13px; background:var(--surface-raised); color:var(--text-primary); font-size:22px; }

@@ -348,6 +348,12 @@ export default function TasksTab({ user, supabase, showToast, addToTrash, journe
 
   useEffect(() => { fetchTasks() }, [fetchTasks])
 
+  useEffect(() => {
+    const handleRestore = event => { if (event.detail?.type === 'tasks') fetchTasks() }
+    window.addEventListener('discypln:item-restored', handleRestore)
+    return () => window.removeEventListener('discypln:item-restored', handleRestore)
+  }, [fetchTasks])
+
   // ============================================================
   //  PUSH SUBSCRIBE
   // ============================================================

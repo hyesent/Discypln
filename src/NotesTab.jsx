@@ -1061,7 +1061,6 @@ export default function NotesTab({
     if (error) {
       showToast('Delete failed: ' + error.message, 'error')
     } else {
-      await deleteFilesForEntry(id)
       if (note && addToTrash) addToTrash('notes', note)
       showToast('Note moved to trash', 'success')
       await fetchNotes()
@@ -1081,7 +1080,6 @@ export default function NotesTab({
       showToast('Delete failed: ' + error.message, 'error')
     } else {
       for (const note of notesToDelete) {
-        await deleteFilesForEntry(note.id)
         if (addToTrash) addToTrash('notes', note)
       }
       showToast(`${selectedNotes.length} note(s) moved to trash`, 'success')
@@ -1991,6 +1989,12 @@ export default function NotesTab({
 
   useEffect(() => {
     fetchNotes()
+  }, [fetchNotes])
+
+  useEffect(() => {
+    const handleRestore = event => { if (event.detail?.type === 'notes') fetchNotes() }
+    window.addEventListener('discypln:item-restored', handleRestore)
+    return () => window.removeEventListener('discypln:item-restored', handleRestore)
   }, [fetchNotes])
 
   useEffect(() => {

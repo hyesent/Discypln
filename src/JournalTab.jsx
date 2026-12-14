@@ -183,6 +183,8 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   // ===== State =====
   const [journalEntries, setJournalEntries] = useState([])
   const [loading, setLoading] = useState(false)
+  const [journalPage, setJournalPage] = useState('home')
+  const [journalBrowseMode, setJournalBrowseMode] = useState('month')
 
   // ===== Global Search =====
   const [globalSearch, setGlobalSearch] = useState('')
@@ -368,6 +370,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
       setAudioFileId(null)
       showToast('Journal entry saved!', 'success')
       fetchJournal()
+      setJournalPage('home')
     }
     setJournalSaving(false)
   }
@@ -380,7 +383,6 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
       .eq('id', id)
       .eq('user_id', user.id)
     if (!error) {
-      await deleteFilesForEntry(id)
       if (entry) addToTrash('journal', entry)
       showToast('Entry moved to trash', 'success')
       fetchJournal()
@@ -538,14 +540,35 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     fetchJournal()
   }, [])
 
+  useEffect(() => {
+    const handleRestore = event => { if (event.detail?.type === 'journal') fetchJournal() }
+    window.addEventListener('discypln:item-restored', handleRestore)
+    return () => window.removeEventListener('discypln:item-restored', handleRestore)
+  }, [])
+
   // ============================================================
   //  RENDER
   // ============================================================
 
+  const todayKey = new Date().toISOString().slice(0, 10)
+  const todayEntry = journalEntries.find(entry => (entry.date || entry.created_at?.slice(0, 10)) === todayKey)
+  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+  if (journalPage === 'home') return (
+    <div className="journal-view journal-home">
+      <header className="journal-welcome-head"><div><span className="journal-eyebrow">A MOMENT FOR YOURSELF</span><h1>Your journal.</h1><p>A little space for yourself.</p></div><span className="journal-book-mark">✧</span></header>
+      <section className="journal-today-card"><div className="journal-today-meta"><span>{todayLabel}</span><span className="journal-today-dot">TODAY</span></div><h2>{todayEntry ? 'Your thoughts from today' : 'How are you feeling today?'}</h2><p>{todayEntry ? (todayEntry.content || 'You saved a journal entry today.').slice(0, 220) : 'Take a breath. Write down what happened, what mattered, or simply what is on your mind.'}</p><button className="btn btn-primary" onClick={() => { setJournalEntry(todayEntry?.content || ''); setJournalMood(todayEntry?.mood || ''); setJournalTags(todayEntry?.tags || ''); setJournalPage('editor') }}>{todayEntry ? 'Continue today’s entry' : '＋ Write today’s journal'}</button></section>
+      <section className="journal-month-preview"><div><span className="journal-eyebrow">YOUR MONTH</span><h2>{new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><p>{journalEntries.length} saved reflection{journalEntries.length === 1 ? '' : 's'} so far</p></div><div className="journal-date-line">{Array.from({ length: 14 }, (_, index) => { const day = new Date(); day.setDate(day.getDate() - (13 - index)); const key = day.toISOString().slice(0, 10); const hasEntry = journalEntries.some(entry => (entry.date || entry.created_at?.slice(0, 10)) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => { setGlobalSearch(key); setJournalPage('list') }}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{day.getDate()}</strong><i /></button> })}</div><button className="journal-list-link" onClick={() => { setGlobalSearch(''); setJournalPage('list') }}>View journal list <span>→</span></button></section>
+    </div>
+  )
+
   return (
     <div className="journal-view">
-      <div className="section-title">Journal</div>
+      <div className="journal-subnav"><button onClick={() => setJournalPage('home')}>← Your journal</button><span>{journalPage === 'editor' ? 'TODAY’S ENTRY' : 'YOUR REFLECTIONS'}</span>{journalPage === 'list' && <button onClick={() => { setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button>}</div>
+      <div className="section-title">{journalPage === 'editor' ? 'Write your journal' : 'Journal list'}</div>
       <div className="section-subtitle">Reflect on your progress and track your growth over time.</div>
+
+      {journalPage === 'list' && <div className="journal-browse-controls"><button className={journalBrowseMode === 'month' ? 'active' : ''} onClick={() => setJournalBrowseMode('month')}>Monthly</button><button className={journalBrowseMode === 'timeline' ? 'active' : ''} onClick={() => setJournalBrowseMode('timeline')}>Timeline</button></div>}
+      {journalPage === 'list' && journalBrowseMode === 'month' && <div className="journal-month-strip">{Array.from({ length: 31 }, (_, index) => { const day = new Date(); day.setDate(index + 1); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`; const hasEntry = journalEntries.some(entry => (entry.date || entry.created_at?.slice(0, 10)) === key); return <button key={key} className={key === todayKey ? 'is-today' : hasEntry ? 'has-entry' : ''} onClick={() => setGlobalSearch(key)}><small>{day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1)}</small><strong>{index + 1}</strong><i /></button> })}</div>}
 
       {/* ===== MOOD PIE CHART ===== */}
       {hasMoodData && (
@@ -665,6 +688,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
       </div>
 
       {/* ===== ENTRY EDITOR ===== */}
+      {journalPage !== 'list' && (
       <div
         className="glass"
         style={{
@@ -876,6 +900,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
           </div>
         )}
       </div>
+      )}
 
       {/* ===== JOURNAL ENTRIES ===== */}
       {loading ? (

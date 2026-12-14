@@ -8,6 +8,7 @@ import JournalTab from './JournalTab'
 import IdeaBoxTab from './IdeaBoxTab'
 import StatsModal from './StatsModal'
 import TrashModal from './TrashModal'
+import { deleteFilesByEntry } from './lib'
 
 // ===== Supabase =====
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ''
@@ -207,7 +208,7 @@ const formatMinutes = (mins) => {
 }
 
 const CACHE_KEY = 'discypln_cache'
-const CACHE_DURATION = 7 * 24 * 60 * 60 * 1000
+const CACHE_DURATION = 30 * 24 * 60 * 60 * 1000
 
 const saveToCache = (data) => {
   try {
@@ -260,7 +261,7 @@ export default function App() {
   const [notes, setNotes] = useState([])
   const [tasks, setTasks] = useState([])
   const [journalEntries, setJournalEntries] = useState([])
-  const [trash, setTrash] = useState({ notes: [], tasks: [], journal: [] })
+  const [trash, setTrash] = useState(() => { try { const saved = JSON.parse(localStorage.getItem('discypln_trash') || '{}'); return { notes: [], tasks: [], journal: [], ...(saved && typeof saved === 'object' ? saved : {}) } } catch { return { notes: [], tasks: [], journal: [] } } })
   const [loadingStates, setLoadingStates] = useState({ notes: false, tasks: false, journal: false })
 
   // ===== Stats =====
@@ -501,24 +502,75 @@ export default function App() {
   //  TRASH FUNCTIONS
   // ============================================================
 
+  useEffect(() => {
+    const now = Date.now()
+    let changed = false
+    const next = {}
+    Object.entries(trash).forEach(([type, items]) => {
+      const keep = (Array.isArray(items) ? items : []).filter(item => {
+        const expired = item.expiresAt && new Date(item.expiresAt).getTime() <= now
+        if (expired) { changed = true; if (['notes', 'journal', 'captures'].includes(type)) deleteFilesByEntry(item.id) }
+        return !expired
+      })
+      next[type] = keep
+    })
+    if (changed) setTrash(next)
+  }, [])
+
+  useEffect(() => {
+    try { localStorage.setItem('discypln_trash', JSON.stringify(trash)) } catch (error) { console.warn('Could not persist Trash:', error) }
+  }, [trash])
+
   const addToTrash = (type, item) => {
-    const trashItem = {
-      ...item,
-      deletedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + CACHE_DURATION).toISOString()
-    }
-    setTrash(prev => ({ ...prev, [type]: [...prev[type], trashItem] }))
-    try { localStorage.setItem('discypln_trash', JSON.stringify(trash)) } catch (e) {}
+    if (!type || !item || typeof item !== 'object') return
+    setTrash(prev => {
+      const current = Array.isArray(prev[type]) ? prev[type] : []
+      const trashItem = { ...item, trashType: type, deletedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + CACHE_DURATION).toISOString() }
+      const next = { ...prev, [type]: [...current.filter(entry => String(entry.id) !== String(item.id)), trashItem] }
+      try { localStorage.setItem('discypln_trash', JSON.stringify(next)) } catch (error) { console.warn('Could not persist Trash:', error) }
+      return next
+    })
   }
 
-  const restoreFromTrash = (type, id) => {
-    const item = trash[type].find(t => t.id === id)
-    if (!item) return null
-    setTrash(prev => ({ ...prev, [type]: prev[type].filter(t => t.id !== id) }))
-    return item
+  const restoreFromTrash = async (type, id) => {
+    const item = (trash[type] || []).find(entry => String(entry.id) === String(id))
+    if (!item) return false
+    const table = ({ notes: 'notes', tasks: 'tasks', journal: 'journal', journeys: 'journeys', ideaBoxes: 'idea_boxes' })[type]
+    if (type === 'ideaBoxes') { const key = `discypln-idea-boxes-${user?.id || 'local'}`; const saved = (() => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } })(); localStorage.setItem(key, JSON.stringify([...saved.filter(entry => String(entry.id) !== String(item.id)), (({ deletedAt, expiresAt, trashType, ...record }) => record)(item)])) }
+    if (type === 'journeys') { const key = `discypln-idea-hub-${user?.id || 'local'}-journeys`; const saved = (() => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } })(); localStorage.setItem(key, JSON.stringify([...saved.filter(entry => String(entry.id) !== String(item.id)), (({ deletedAt, expiresAt, trashType, ...record }) => record)(item)])) }
+    if (type === 'captures') {
+      const key = `discypln-idea-hub-${user?.id || 'local'}-captures`
+      const saved = (() => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } })()
+      localStorage.setItem(key, JSON.stringify([...saved.filter(entry => String(entry.id) !== String(item.id)), (({ deletedAt, expiresAt, trashType, ...record }) => record)(item)]))
+    } else if (type === 'canvasNodes') {
+      const key = `discypln-idea-boxes-${user?.id || 'local'}`
+      const saved = (() => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } })()
+      const restored = saved.map(box => box.id !== item.boxId ? box : ({ ...box, pages: (box.pages || []).map(page => page.id !== item.pageId ? page : ({ ...page, nodes: [...(page.nodes || []).filter(node => node.id !== item.node.id), item.node] })) }))
+      localStorage.setItem(key, JSON.stringify(restored))
+      if (supabase && user?.id) await supabase.from('idea_boxes').upsert(restored.filter(box => box.id === item.boxId).map(box => ({ id: String(box.id), user_id: user.id, title: box.title, description: box.description || '', pages: box.pages, created_at: box.createdAt || new Date().toISOString(), updated_at: new Date().toISOString() })), { onConflict: 'id' })
+    } else if (table && supabase && user?.id) {
+      const { deletedAt, expiresAt, trashType, ...record } = item
+      const payload = type === 'journeys' ? { id: String(record.id), user_id: user.id, name: record.title, description: record.original?.plan || record.description || '', created_at: record.createdAt || new Date().toISOString(), starting_date: record.start || null, finishing_date: record.end || null, milestones: record.milestones || [], active_plan: record.activePlan || '', journals: record.journals || {}, idea_box_id: record.ideaBoxId || null, idea_box_name: record.ideaBoxName || null } : type === 'ideaBoxes' ? { id: String(record.id), user_id: user.id, title: record.title, description: record.description || '', pages: record.pages || [], created_at: record.createdAt || new Date().toISOString(), updated_at: new Date().toISOString() } : { ...record, user_id: user.id }
+      const { error } = await supabase.from(table).upsert(payload, { onConflict: 'id' })
+      if (error) { showToast(`Restore failed: ${error.message}`, 'error'); return false }
+    }
+    setTrash(prev => ({ ...prev, [type]: (prev[type] || []).filter(entry => String(entry.id) !== String(id)) }))
+    window.dispatchEvent(new CustomEvent('discypln:item-restored', { detail: { type, item } }))
+    showToast('Restored successfully', 'success')
+    return true
+  }
+
+  const permanentlyDeleteFromTrash = async (type, id) => {
+    const item = (trash[type] || []).find(entry => String(entry.id) === String(id))
+    if (!item) return
+    if (['notes', 'journal', 'captures'].includes(type)) await deleteFilesByEntry(item.id)
+    setTrash(prev => ({ ...prev, [type]: (prev[type] || []).filter(entry => String(entry.id) !== String(id)) }))
+    showToast('Permanently deleted', 'success')
   }
 
   const emptyTrash = (type) => {
+    const items = trash[type] || []
+    if (['notes', 'journal', 'captures'].includes(type)) items.forEach(item => deleteFilesByEntry(item.id))
     setTrash(prev => ({ ...prev, [type]: [] }))
     showToast('Trash emptied', 'success')
   }
@@ -748,7 +800,7 @@ export default function App() {
           <div className="glass glass-heavy" style={{ maxWidth: '400px', width: '100%', padding: '32px', borderRadius: 'var(--radius-2xl)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', marginBottom: '12px' }}>
               <LogoIcon className="logo-svg" style={{ width: '48px', height: '48px' }} />
-              <span className="hero-title" style={{ fontSize: '32px' }}>iscypln</span>
+              <span className="hero-title" style={{ fontSize: '32px' }}>Discypln</span>
             </div>
             <p className="text-secondary text-center" style={{ marginBottom: '24px', fontSize: '14px' }}>Stay focused. Stay disciplined.</p>
             {authError && <p className="text-center" style={{ marginBottom: '12px', color: '#EF4444', fontSize: '13px' }}>{authError}</p>}
@@ -772,18 +824,19 @@ export default function App() {
         {/* ===== HEADER - LOGO + MENU ON SAME LINE ===== */}
         <header className="app-header">
           <div className="header-left">
-            <div className="logo-container">
-              <LogoIcon className="logo-svg" />
-              <span className="logo-text">iscypln</span>
-            </div>
-            <div className="header-brand-note">
-              <span>YOUR PERSONAL WORKSPACE</span>
-              <small>Stay focused. Stay intentional.</small>
+            <div className="logo-container" aria-label="Discypln">
+              <span className="logo-text">Discypln</span>
             </div>
           </div>
 
           <div className="header-right" ref={userMenuRef}>
-            <button onClick={() => setShowUserMenu(!showUserMenu)} className="btn btn-ghost btn-icon">
+            <button onClick={() => setShowTrashModal(true)} className="btn btn-ghost btn-icon header-quick-action" aria-label="Open Trash" title="Trash">
+              <IconTrash size={18} />
+            </button>
+            <button onClick={() => { const themes = ['dark', 'light', 'amber', 'solarized']; setThemeMode(themes[(themes.indexOf(themeMode) + 1) % themes.length]) }} className="btn btn-ghost btn-icon header-quick-action" aria-label={`Switch theme; current ${getThemeName()}`} title={getThemeName()}>
+              {getThemeIcon()}
+            </button>
+            <button onClick={() => setShowUserMenu(!showUserMenu)} className="btn btn-ghost btn-icon" aria-label="Open account menu">
               <IconMenuDots />
             </button>
             {showUserMenu && (
@@ -818,51 +871,6 @@ export default function App() {
                 }}>
                   {user?.email}
                 </div>
-
-                <button 
-                  onClick={() => { setCurrentView('dashboard'); setShowUserMenu(false) }}
-                  className="btn btn-ghost" 
-                  style={{ 
-                    width: '100%', 
-                    justifyContent: 'flex-start', 
-                    gap: '10px', 
-                    padding: '10px 14px',
-                    fontSize: '14px'
-                  }}>
-                  <IconBack size={18} /> Dashboard
-                </button>
-
-                <button 
-                  onClick={() => {
-                    const themes = ['dark', 'light', 'amber', 'solarized']
-                    const currentIndex = themes.indexOf(themeMode)
-                    const nextIndex = (currentIndex + 1) % themes.length
-                    setThemeMode(themes[nextIndex])
-                    setShowUserMenu(false)
-                  }} 
-                  className="btn btn-ghost" 
-                  style={{ 
-                    width: '100%', 
-                    justifyContent: 'flex-start', 
-                    gap: '10px', 
-                    padding: '10px 14px',
-                    fontSize: '14px'
-                  }}>
-                  {getThemeIcon()} {getThemeName()}
-                </button>
-
-                <button 
-                  onClick={() => setShowTrashModal(true)} 
-                  className="btn btn-ghost" 
-                  style={{ 
-                    width: '100%', 
-                    justifyContent: 'flex-start', 
-                    gap: '10px', 
-                    padding: '10px 14px',
-                    fontSize: '14px'
-                  }}>
-                  <IconTrash size={18} /> Trash ({trash.notes.length + trash.tasks.length + trash.journal.length})
-                </button>
 
                 <div style={{
                   padding: '8px 8px 4px 8px',
@@ -1032,6 +1040,7 @@ export default function App() {
             user={user}
             supabase={supabase}
             showToast={showToast}
+            onAddToTrash={addToTrash}
             onAddJourneyTask={journeyName => {
               setJourneyTaskRequest({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, journeyName })
               setCurrentView('tasks')
@@ -1082,6 +1091,7 @@ export default function App() {
             trash={trash}
             onRestore={restoreFromTrash}
             onEmptyTrash={emptyTrash}
+            onPermanentlyDelete={permanentlyDeleteFromTrash}
             formatDate={formatDate}
           />
         )}

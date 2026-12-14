@@ -122,7 +122,7 @@ function ChartNode({ node }) {
   return <div className="ib-chart-node"><span className="ib-node-kicker">{chartKind.toUpperCase()} CHART</span><strong>{node.title}</strong><div className="ib-chart-wrap"><ReactChart type={chartType} data={data} options={options} /></div></div>
 }
 
-function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, onOpenJourney, onBoxChange, initialElement, onElementPlaced, initialBoxId, initialBoxTitle }) {
+function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, onOpenJourney, onBoxChange, onAddToTrash, initialElement, onElementPlaced, initialBoxId, initialBoxTitle }) {
   const storageKey = `discypln-idea-boxes-${user?.id || 'local'}`
   const normalizeBox = box => ({ ...box, id: String(box.id), pages: Array.isArray(box.pages) && box.pages.length ? box.pages.map(page => ({ ...page, nodes: Array.isArray(page.nodes) ? page.nodes : [], links: Array.isArray(page.links) ? page.links : [] })) : [{ id: makeId(), name: 'Overview', nodes: [], links: [] }] })
   const [boxes, setBoxes] = useState(() => { const saved = readLocal(storageKey); return Array.isArray(saved) ? saved.map(normalizeBox) : [] })
@@ -180,6 +180,16 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, o
     loadBoxes()
     return () => { cancelled = true }
   }, [storageKey, user?.id, supabase])
+
+  useEffect(() => {
+    const handleRestore = event => {
+      const { type, item } = event.detail || {}
+      if (type === 'ideaBoxes' && item) setBoxes(prev => [...prev.filter(box => String(box.id) !== String(item.id)), item])
+      if (type === 'canvasNodes' && item) setBoxes(prev => prev.map(box => box.id !== item.boxId ? box : ({ ...box, pages: box.pages.map(page => page.id !== item.pageId ? page : ({ ...page, nodes: [...page.nodes.filter(node => node.id !== item.node.id), item.node] })) })))
+    }
+    window.addEventListener('discypln:item-restored', handleRestore)
+    return () => window.removeEventListener('discypln:item-restored', handleRestore)
+  }, [])
 
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(boxes))
@@ -286,6 +296,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, o
   }
 
   const onNodePointerDown = (event, node) => {
+    if (event.target.closest?.('button')) return
     if (connectMode) {
       event.stopPropagation()
       if (!connectionStart) setConnectionStart(node.id)
@@ -294,14 +305,26 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, o
     }
     event.stopPropagation(); setSelected(node.id)
     const rect = canvasRef.current.getBoundingClientRect()
-    setDrag({ id: node.id, offsetX: event.clientX - rect.left - rect.width * node.x / 100, offsetY: event.clientY - rect.top - rect.height * node.y / 100 })
+    setDrag({ mode: 'move', id: node.id, offsetX: event.clientX - rect.left - rect.width * node.x / 100, offsetY: event.clientY - rect.top - rect.height * node.y / 100 })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+  const onNodeResizePointerDown = (event, node) => {
+    event.preventDefault(); event.stopPropagation(); setSelected(node.id)
+    const rect = event.currentTarget.parentElement.getBoundingClientRect()
+    setDrag({ mode: 'resize', id: node.id, startX: event.clientX, startY: event.clientY, startWidth: rect.width, startHeight: rect.height })
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }
   const onCanvasPointerMove = event => {
     if (!drag || !canvasRef.current) return
+    if (drag.mode === 'resize') {
+      const width = Math.max(150, Math.min(520, drag.startWidth + event.clientX - drag.startX))
+      const height = Math.max(90, Math.min(520, drag.startHeight + event.clientY - drag.startY))
+      updatePage(page => ({ ...page, nodes: page.nodes.map(node => node.id === drag.id ? { ...node, width, height } : node) }))
+      return
+    }
     const rect = canvasRef.current.getBoundingClientRect()
-    const x = Math.max(0, Math.min(84, ((event.clientX - rect.left - drag.offsetX) / rect.width) * 100))
-    const y = Math.max(0, Math.min(79, ((event.clientY - rect.top - drag.offsetY) / rect.height) * 100))
+    const x = Math.max(0, Math.min(96, ((event.clientX - rect.left - drag.offsetX) / rect.width) * 100))
+    const y = Math.max(0, Math.min(94, ((event.clientY - rect.top - drag.offsetY) / rect.height) * 100))
     updatePage(page => ({ ...page, nodes: page.nodes.map(node => node.id === drag.id ? { ...node, x, y } : node) }))
   }
 
@@ -397,7 +420,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, o
   if (notesOpen) return <section className="ib-notes-view"><div className="ib-notes-bar"><button className="ib-back-link" onClick={() => setNotesOpen(false)}>← Back to {activeBox.title}</button><div><strong>{activeBox.title}</strong><span>Notes automatically belong to this Idea Box</span></div></div>{legacyNotes.length > 0 && !legacyMigrated && <div className="ib-legacy-import"><div><strong>Earlier Idea Box notes found</strong><p>{legacyNotes.length} note{legacyNotes.length === 1 ? '' : 's'} from the previous editor can be moved into the full Notes system and assigned to this Idea Box.</p></div><button className="ib-button ib-button-primary" disabled={importingLegacy || !supabase} onClick={importLegacyNotes}>{importingLegacy ? 'Importing…' : 'Import earlier notes'}</button></div>}<NotesTab user={user} supabase={supabase} showToast={showToast} scopeCategory={activeBox.title} embedded initialNoteId={targetNoteId} onInitialNoteOpened={() => setTargetNoteId(null)} onPlaceNote={placeNoteOnCanvas} onNoteSaved={syncLinkedNote} /></section>
 
   return <section className="idea-workspace ib-workspace">
-    <header className="idea-workspace-head"><div><button className="idea-back" onClick={() => { setActiveId(null); setSelected(null); onBack?.() }}>← All ideas</button><h1>{activeBox.title}</h1><p>{activeBox.description || 'Your idea, in progress.'}</p></div><div className="idea-head-actions"><button onClick={() => startBoxModal(activeBox)}>Edit details</button><button onClick={() => setNotesOpen(true)}>Notes ↗</button><button onClick={() => onCreateJourney?.(activeBox)}>Journey ↗</button><button onClick={exportIdeaBoxData}>Export data</button><button onClick={() => importDataRef.current?.click()}>Import data</button><input ref={importDataRef} type="file" accept="application/json,.json" hidden onChange={importIdeaBoxData} /><button onClick={exportPdf}>Export PDF</button><button className="idea-primary" onClick={startPageModal}>＋ Page</button></div></header>
+    <header className="idea-workspace-head"><div><button className="idea-back" onClick={() => { setActiveId(null); setSelected(null); onBack?.() }}>← All ideas</button><h1>{activeBox.title}</h1><p>{activeBox.description || 'Your idea, in progress.'}</p></div><div className="idea-head-actions"><button onClick={() => startBoxModal(activeBox)}>Edit details</button><button onClick={async () => { if (!confirm(`Move “${activeBox.title}” to Trash? Its pages and canvas items will be preserved.`)) return; onAddToTrash?.('ideaBoxes', activeBox); setBoxes(prev => prev.filter(box => box.id !== activeBox.id)); setActiveId(null); setSelected(null); onBack?.(); if (supabase && user?.id) await supabase.from('idea_boxes').delete().eq('id', activeBox.id).eq('user_id', user.id) }}>Move to Trash</button><button onClick={() => setNotesOpen(true)}>Notes ↗</button><button onClick={() => onCreateJourney?.(activeBox)}>Journey ↗</button><button onClick={exportIdeaBoxData}>Export data</button><button onClick={() => importDataRef.current?.click()}>Import data</button><input ref={importDataRef} type="file" accept="application/json,.json" hidden onChange={importIdeaBoxData} /><button onClick={exportPdf}>Export PDF</button><button className="idea-primary" onClick={startPageModal}>＋ Page</button></div></header>
     <div className="idea-toolbar idea-pagebar"><div className="idea-pages">{activeBox.pages.map(page => <span className="ib-page-tab" key={page.id}><button className={activePage?.id === page.id ? 'active' : ''} onClick={() => { setPageId(page.id); setSelected(null) }}>{page.name}</button><button className="ib-page-rename" title={`Rename ${page.name}`} onClick={() => startPageModal(page)}>✎</button></span>)}</div></div>
     <div className="ib-tool-hint">{connectMode ? (connectionStart ? 'Choose the second element to create a labelled relationship.' : 'Select the first element to connect.') : 'Select a tool, then add it to the canvas. Drag elements to arrange them; double-click to edit.'}</div>
     <div className="ib-workspace-layout">
@@ -417,9 +440,9 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onCreateJourney, o
         <div className="idea-canvas-wrap"><div className="idea-canvas ib-canvas" ref={canvasRef} onPointerMove={onCanvasPointerMove} onPointerUp={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
       <svg className="idea-links" viewBox="0 0 1000 650" preserveAspectRatio="none">{(activePage?.links || []).map(link => { const a = activePage.nodes.find(node => node.id === link.from), b = activePage.nodes.find(node => node.id === link.to); return a && b ? <g key={link.id}><line x1={a.x * 10} y1={a.y * 6.5} x2={b.x * 10} y2={b.y * 6.5} markerEnd="url(#ib-arrow)"/><text x={(a.x + b.x) * 5} y={(a.y + b.y) * 3.25 - 5}>{link.label || ''}</text></g> : null })}<defs><marker id="ib-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#74869a" /></marker></defs></svg>
       {!activePage?.nodes.length && <div className="idea-canvas-hint"><span>✳</span><strong>Start with a thought.</strong><small>Arrange papers, bubbles, diagrams and charts. Connect the pieces as the idea grows.</small></div>}
-      {activePage?.nodes.map(node => <article key={node.id} className={`idea-node idea-node-${node.type} ${selected === node.id ? 'selected' : ''} ${connectionStart === node.id ? 'connect-origin' : ''}`} style={{ left: `${node.x}%`, top: `${node.y}%`, '--node-color': node.color }} onPointerDown={event => onNodePointerDown(event, node)} onDoubleClick={() => node.noteId ? openLinkedNote(node.noteId) : node.journeyId ? onOpenJourney?.(node.journeyId) : editNode(node)}>
+      {activePage?.nodes.map(node => <article key={node.id} className={`idea-node idea-node-${node.type} ${selected === node.id ? 'selected' : ''} ${connectionStart === node.id ? 'connect-origin' : ''}`} style={{ left: `${node.x}%`, top: `${node.y}%`, width: node.width ? `${node.width}px` : undefined, maxWidth: node.width ? `${node.width}px` : undefined, height: node.height ? `${node.height}px` : undefined, minHeight: node.height ? `${node.height}px` : undefined, '--node-color': node.color }} onPointerDown={event => onNodePointerDown(event, node)} onDoubleClick={() => node.noteId ? openLinkedNote(node.noteId) : node.journeyId ? onOpenJourney?.(node.journeyId) : editNode(node)}>
         {node.type === 'journeyLink' ? <><span className="idea-node-type">CONNECTED JOURNEY</span><strong>{node.title}</strong><p>{node.body}</p><button className="ib-node-open" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onOpenJourney?.(node.journeyId) }}>Open journey →</button></> : node.type === 'diagram' ? <><span className="idea-node-type">MERMAID FLOWCHART</span><strong>{node.title}</strong><MermaidPreview source={node.mermaid || node.body} /></> : node.type === 'ascii' ? <><span className="idea-node-type">ASCII DIAGRAM</span><strong>{node.title}</strong><pre className="ib-ascii-view">{node.body}</pre></> : node.type === 'chart' ? <ChartNode node={node} /> : node.type === 'image' ? <CanvasImageNode node={node} /> : <><span className="idea-node-type">{node.type === 'paper' ? 'NOTE' : node.type === 'bubble' ? 'IDEA' : 'CARD'}</span><strong>{node.title}</strong>{node.body && <p className={node.type === 'paper' ? 'ib-paper-copy' : ''}>{node.body}</p>}{node.noteId && <button className="ib-node-open" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); openLinkedNote(node.noteId) }}>Open full note →</button>}</>}
-        {!node.noteId && !node.journeyId && <button className="ib-node-edit" aria-label={`Edit ${node.title}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); editNode(node) }}>✎</button>}<button className="ib-node-delete" aria-label={`Delete ${node.title}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); updatePage(page => ({ ...page, nodes: page.nodes.filter(item => item.id !== node.id), links: (page.links || []).filter(link => link.from !== node.id && link.to !== node.id) })) }}>×</button>
+        {!node.noteId && !node.journeyId && <button className="ib-node-edit" aria-label={`Edit ${node.title}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); editNode(node) }}>✎</button>}<button className="ib-node-delete" aria-label={`Delete ${node.title}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onAddToTrash?.('canvasNodes', { id: node.id, title: node.title || 'Canvas element', node, boxId: activeBox.id, boxTitle: activeBox.title, pageId: activePage.id, pageName: activePage.name }); updatePage(page => ({ ...page, nodes: page.nodes.filter(item => item.id !== node.id), links: (page.links || []).filter(link => link.from !== node.id && link.to !== node.id) })) }}>×</button><button className="ib-node-resize" aria-label={`Resize ${node.title || 'canvas item'}`} onPointerDown={event => onNodeResizePointerDown(event, node)}>↘</button>
       </article>)}
     </div></div>
         <footer className="idea-workspace-foot"><span>{activePage?.nodes.length || 0} elements · {(activePage?.links || []).length} connections</span><span>{connectMode ? 'Connect mode active' : 'Canvas ready · Drag to arrange'}</span></footer>
@@ -525,7 +548,7 @@ const journeyToRow = (journey, userId) => ({
   idea_box_name: journey.ideaBoxName || null,
 })
 
-function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
+function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask, onAddToTrash }) {
   const key = `discypln-idea-hub-${user?.id || 'local'}`
   const [journeys, setJourneys] = useState(() => { const saved = readLocal(`${key}-journeys`); return Array.isArray(saved) ? saved.map(normalizeJourney) : [] })
   const [journeysCloudReady, setJourneysCloudReady] = useState(() => !supabase || !user?.id)
@@ -630,6 +653,16 @@ function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
   }, [key, user?.id, supabase])
 
   useEffect(() => {
+    const handleRestore = event => {
+      const { type, item } = event.detail || {}
+      if (type === 'journeys' && item) setJourneys(prev => [...prev.filter(journey => String(journey.id) !== String(item.id)), normalizeJourney(item)])
+      if (type === 'captures' && item) setCaptures(prev => [...prev.filter(capture => String(capture.id) !== String(item.id)), item])
+    }
+    window.addEventListener('discypln:item-restored', handleRestore)
+    return () => window.removeEventListener('discypln:item-restored', handleRestore)
+  }, [])
+
+  useEffect(() => {
     localStorage.setItem(`${key}-journeys`, JSON.stringify(journeys))
     if (!journeysCloudReady || !supabase || !user?.id || !journeys.length) return undefined
     const rows = journeys.map(journey => journeyToRow(journey, user.id))
@@ -652,6 +685,17 @@ function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
     return () => { cancelled = true }
   }, [supabase, user?.id])
 
+  const deleteJourney = async journey => {
+    if (!journey || !confirm(`Move “${journey.title}” to Trash? Its timeline, milestones and daily journal will be preserved.`)) return
+    onAddToTrash?.('journeys', journey)
+    setJourneys(prev => prev.filter(item => item.id !== journey.id))
+    if (supabase && user?.id) {
+      const { error } = await supabase.from('journeys').delete().eq('id', journey.id).eq('user_id', user.id)
+      if (error) { showToast?.(`Journey could not be moved to Trash: ${error.message}`, 'error'); return }
+    }
+    if (journeyId === journey.id) { setJourneyId(null); setSection('home') }
+    showToast?.('Journey moved to Trash', 'success')
+  }
   const updateJourney = updater => setJourneys(prev => prev.map(journey => journey.id === journeyId ? updater(journey) : journey))
   const openJourneyCreate = (ideaBox = null) => { const box = ideaBox && typeof ideaBox === 'object' ? ideaBox : null; setForm({ title: '', plan: '', start: today, end: addDays(today, 13), ideaBoxId: box?.id || '', ideaBoxName: box?.title || (typeof ideaBox === 'string' ? ideaBox : '') }); setModal({ type: 'journey' }); setSection('home') }
   const handleIdeaBoxChange = box => setIdeaBoxOptions(prev => prev.some(item => item.id === box.id) ? prev.map(item => item.id === box.id ? { id: box.id, title: box.title } : item) : [...prev, { id: box.id, title: box.title }])
@@ -795,7 +839,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
     </div>
   }
 
-  if (section === 'canvas') return <div className="ih-canvas-shell"><button className="ih-back" onClick={() => setSection('home')}>← Idea Box</button><CanvasWorkspace user={user} supabase={supabase} showToast={showToast} initialElement={pendingCapture} initialBoxId={requestedBoxId} initialBoxTitle={requestedBoxTitle} onBoxChange={handleIdeaBoxChange} onElementPlaced={() => setPendingCapture(null)} onCreateJourney={openJourneyCreate} onOpenJourney={openJourneyById} /></div>
+  if (section === 'canvas') return <div className="ih-canvas-shell"><button className="ih-back" onClick={() => setSection('home')}>← Idea Box</button><CanvasWorkspace user={user} supabase={supabase} showToast={showToast} onAddToTrash={onAddToTrash} initialElement={pendingCapture} initialBoxId={requestedBoxId} initialBoxTitle={requestedBoxTitle} onBoxChange={handleIdeaBoxChange} onElementPlaced={() => setPendingCapture(null)} onCreateJourney={openJourneyCreate} onOpenJourney={openJourneyById} /></div>
   if (section === 'journey-create') return null
   if (section === 'journey' && activeJourney) {
     const completedMilestones = activeJourney.milestones.filter(milestone => milestone.done).length
@@ -804,7 +848,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
     const dayFraction = clockNow.getHours() * 60 + clockNow.getMinutes()
     const dayProgress = Math.max(0, Math.min(100, dayFraction / 1440 * 100))
     return <section className="idea-home ih-page ib-journey-page">
-      <div className="ib-journey-head"><div><button className="ih-back" onClick={() => setSection('home')}>← All Idea Box</button><span className="idea-kicker">THE WORK IN MOTION</span><h1>{activeJourney.title}</h1><p>{activeJourney.start} → {activeJourney.end || 'Open-ended journey'}</p></div><div className="ib-journey-actions">{activeJourney.ideaBoxName && <button className="ib-button ib-button-quiet" onClick={openJourneyBox}>Open {ideaBoxOptions.find(box => box.id === activeJourney.ideaBoxId)?.title || activeJourney.ideaBoxName}</button>}<button className="ib-button ib-button-quiet" onClick={() => { setForm({ title: activeJourney.title, plan: activeJourney.activePlan, start: activeJourney.start, end: activeJourney.end }); setModal({ type: 'journey-edit' }) }}>Journey settings</button><button className="ib-button ib-button-primary" onClick={() => openMilestoneCreate(today)}>＋ Milestone</button><button className="ib-button ib-button-primary" onClick={() => openTaskCreate()}>＋ Task</button></div></div>
+      <div className="ib-journey-head"><div><button className="ih-back" onClick={() => setSection('home')}>← All Idea Box</button><span className="idea-kicker">THE WORK IN MOTION</span><h1>{activeJourney.title}</h1><p>{activeJourney.start} → {activeJourney.end || 'Open-ended journey'}</p></div><div className="ib-journey-actions">{activeJourney.ideaBoxName && <button className="ib-button ib-button-quiet" onClick={openJourneyBox}>Open {ideaBoxOptions.find(box => box.id === activeJourney.ideaBoxId)?.title || activeJourney.ideaBoxName}</button>}<button className="ib-button ib-button-quiet" onClick={() => { setForm({ title: activeJourney.title, plan: activeJourney.activePlan, start: activeJourney.start, end: activeJourney.end }); setModal({ type: 'journey-edit' }) }}>Journey settings</button><button className="ib-button ib-button-quiet" onClick={() => deleteJourney(activeJourney)}>Move to Trash</button><button className="ib-button ib-button-primary" onClick={() => openMilestoneCreate(today)}>＋ Milestone</button><button className="ib-button ib-button-primary" onClick={() => openTaskCreate()}>＋ Task</button></div></div>
       <div className="ib-journey-summary"><div><span>JOURNEY DAYS</span><strong>{journeyDateList.length}</strong><small>From first day to target date</small></div><div><span>MILESTONES</span><strong>{completedMilestones}<i> / {activeJourney.milestones.length}</i></strong><small>Completed checkpoints</small></div><div><span>TASK COMPLETIONS</span><strong>{completedTasks}</strong><small>Recorded task completions</small></div></div>
       <div className="ib-original-plan"><div><span>ORIGINAL PLAN · PRESERVED</span><small>{activeJourney.original?.createdAt ? new Date(activeJourney.original.createdAt).toLocaleDateString() : ''}</small></div><p>{activeJourney.original?.plan || 'No original plan text was added.'}</p><details><summary>Current working plan</summary><textarea value={activeJourney.activePlan || ''} onChange={event => updateJourney(journey => ({ ...journey, activePlan: event.target.value }))} placeholder="Update the working plan as the journey develops..." /></details></div>
       <div className="ib-timeline-heading"><div><span className="ib-eyebrow">YOUR FULL TIMELINE</span><h2>From start to finish</h2><p>Milestones, scheduled tasks and daily reflections stay on their actual dates.</p></div><button className="ib-button ib-button-quiet" onClick={() => openMilestoneCreate(addDays(activeJourney.start, Math.max(0, todayIndex)))}>Schedule milestone</button></div>
@@ -839,11 +883,11 @@ function IdeaBoxTab({ user, supabase, showToast, onAddJourneyTask }) {
   return <section className="idea-home ih-page ib-home-page">
     <div className="idea-heading"><div><span className="idea-kicker">THINK · COLLECT · DEVELOP</span><h1>Idea Box</h1><p>A connected workspace for visual thinking, research and the work that follows.</p></div><button className="idea-primary" onClick={() => { setRequestedBoxId(''); setRequestedBoxTitle(''); setSection('canvas') }}>＋ Open ideas canvas</button></div>
     <div className="ih-capture-banner"><div className="ih-capture-icon">＋</div><div><strong>Something worth keeping?</strong><p>Capture a photo, image or file. Organize it when you're ready.</p></div><button onClick={() => setSection('capture-new')}>Capture quick idea <span>→</span></button></div>
-    <div className="ib-home-grid"><button className="ib-feature-card" onClick={() => { setRequestedBoxId(''); setRequestedBoxTitle(''); setSection('canvas') }}><span className="ib-feature-art ib-art-canvas"><i /><b /><em /></span><strong>Visual idea canvas</strong><small>Illustrated papers, idea bubbles, diagrams, charts and labelled connections.</small><span className="ib-feature-link">Open workspace →</span></button><button className="ib-feature-card" onClick={() => openJourneyCreate()}><span className="ib-feature-art ib-art-journey"><i /><b /><em /></span><strong>Journey timeline</strong><small>Choose a final date, schedule milestones, branch checkpoints and track timed tasks.</small><span className="ib-feature-link">Create journey →</span></button></div>
+    <div className="ib-home-grid"><button className="ib-feature-card" onClick={() => { setRequestedBoxId(''); setRequestedBoxTitle(''); setSection('canvas') }}><span className="ib-feature-art ib-art-canvas"><i /><b /><em /></span><strong>Visual idea canvas</strong><small>Illustrated papers, idea bubbles, diagrams, charts and labelled connections.</small><span className="ib-feature-link">Open workspace →</span></button></div>
     <div className="ib-section-head"><div><span className="ib-eyebrow">MAKE IT HAPPEN</span><h2>Journeys</h2><p>Track work from its first planned day through its final date.</p></div><button className="ib-button ib-button-primary" onClick={() => openJourneyCreate()}>＋ New journey</button></div>
-    <div className="ih-journey-list">{journeys.length ? journeys.map(journey => <button className="ih-journey-card" key={journey.id} onClick={() => { setJourneyId(journey.id); setSection('journey') }}><span className="ih-journey-dot" /><div><strong>{journey.title}</strong><small>{journey.milestones.filter(milestone => milestone.done).length} of {journey.milestones.length} milestones complete · {journey.start} → {journey.end || 'Open-ended'}</small></div><span>Open →</span></button>) : <div className="ih-empty-inline"><span>↳</span><strong>No journeys yet.</strong><small>Create a journey with a start and final date. Every day will have a place on its timeline.</small></div>}</div>
+    <div className="ih-journey-list">{journeys.length ? journeys.map(journey => <div className="ih-journey-card-wrap" key={journey.id}><button className="ih-journey-card" onClick={() => { setJourneyId(journey.id); setSection('journey') }}><span className="ih-journey-dot" /><div><strong>{journey.title}</strong><small>{journey.milestones.filter(milestone => milestone.done).length} of {journey.milestones.length} milestones · {journey.start} → {journey.end || 'Open-ended'}</small><span className="ih-journey-progress"><i style={{ width: `${journey.milestones.length ? Math.round(journey.milestones.filter(milestone => milestone.done).length / journey.milestones.length * 100) : 0}%` }} /></span></div><span>Open →</span></button><button className="ih-journey-delete" aria-label={`Move ${journey.title} to Trash`} onClick={() => deleteJourney(journey)}>×</button></div>) : <div className="ih-empty-inline"><span>↳</span><strong>No journeys yet.</strong><small>Create a journey with a start and final date. Every day will have a place on its timeline.</small></div>}</div>
     <div className="ib-section-head"><div><span className="ib-eyebrow">COLLECT NOW · SORT LATER</span><h2>Quick captures</h2><p>Your saved images, files and loose thoughts, separate from the canvas.</p></div><button className="ib-button ib-button-quiet" onClick={() => setSection('capture-new')}>＋ Capture</button></div>
-    <div className="ih-capture-list">{captures.length ? captures.map(capture => <div className="ih-capture-item" key={capture.id}><div><strong>{capture.title}</strong><small>{capture.files.length} attachment{capture.files.length === 1 ? '' : 's'} · {capture.note || 'No note added'}</small>{capture.files.map((file, index) => <button className="ih-download-file" key={file.id} onClick={() => downloadFile(capture.fileIds?.[index], file.name)}>Get {file.name}</button>)}</div><div className="ih-capture-actions"><button onClick={() => { setPendingCapture(capture); setRequestedBoxId(''); setRequestedBoxTitle(''); setSection('canvas') }}>Place reference card on canvas</button><button onClick={async () => { await deleteFilesByEntry(capture.id); setCaptures(prev => prev.filter(item => item.id !== capture.id)) }}>Remove</button></div></div>) : <div className="ih-empty-inline"><span>⌁</span><strong>Nothing captured yet.</strong><small>Keep useful references here until you know where they belong.</small></div>}</div>
+    <div className="ih-capture-list">{captures.length ? captures.map(capture => <div className="ih-capture-item" key={capture.id}><div><strong>{capture.title}</strong><small>{capture.files.length} attachment{capture.files.length === 1 ? '' : 's'} · {capture.note || 'No note added'}</small>{capture.files.map((file, index) => <button className="ih-download-file" key={file.id} onClick={() => downloadFile(capture.fileIds?.[index], file.name)}>Get {file.name}</button>)}</div><div className="ih-capture-actions"><button onClick={() => { setPendingCapture(capture); setRequestedBoxId(''); setRequestedBoxTitle(''); setSection('canvas') }}>Place reference card on canvas</button><button onClick={() => { onAddToTrash?.('captures', capture); setCaptures(prev => prev.filter(item => item.id !== capture.id)); showToast?.('Capture moved to Trash', 'success') }}>Move to Trash</button></div></div>) : <div className="ih-empty-inline"><span>⌁</span><strong>Nothing captured yet.</strong><small>Keep useful references here until you know where they belong.</small></div>}</div>
     {modal?.type === 'journey' && <ModalFrame title="Create a journey" description="Set the beginning and final date. The timeline will include every day in between." onClose={() => setModal(null)} onSubmit={submitModal} submitLabel="Create journey"><Field label="Journey name"><input autoFocus required value={form.title || ''} onChange={event => patchForm('title', event.target.value)} placeholder="e.g. Launch the first version" /></Field><Field label="Starting plan"><textarea rows="4" value={form.plan || ''} onChange={event => patchForm('plan', event.target.value)} placeholder="What are you setting out to accomplish?" /></Field><div className="ib-date-grid"><Field label="Start date"><input type="date" required value={form.start || today} onChange={event => patchForm('start', event.target.value)} /></Field><Field label="Final date"><input type="date" required min={form.start || today} value={form.end || ''} onChange={event => patchForm('end', event.target.value)} /></Field></div><Field label="Related Idea Box"><select value={form.ideaBoxId || ''} onChange={event => { const box = ideaBoxOptions.find(item => item.id === event.target.value); patchForm('ideaBoxId', event.target.value); patchForm('ideaBoxName', box?.title || '') }}><option value="">No linked Idea Box</option>{form.ideaBoxId && !ideaBoxOptions.some(box => box.id === form.ideaBoxId) && <option value={form.ideaBoxId}>{form.ideaBoxName || 'Linked Idea Box'}</option>}{ideaBoxOptions.map(box => <option key={box.id} value={box.id}>{box.title}</option>)}</select></Field><div className="ih-preserve-note">The original plan is preserved as a snapshot. Your working plan and progress can change without rewriting it.</div></ModalFrame>}
   </section>
 }
