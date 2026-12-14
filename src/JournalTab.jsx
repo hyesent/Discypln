@@ -543,7 +543,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
   // ============================================================
 
   return (
-    <div>
+    <div className="journal-view">
       <div className="section-title">Journal</div>
       <div className="section-subtitle">Reflect on your progress and track your growth over time.</div>
 

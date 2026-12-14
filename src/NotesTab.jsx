@@ -703,7 +703,13 @@ export default function NotesTab({
   supabase,
   onFetchNotes,
   showToast,
-  addToTrash
+  addToTrash,
+  scopeCategory = null,
+  embedded = false,
+  initialNoteId = null,
+  onInitialNoteOpened,
+  onPlaceNote,
+  onNoteSaved
 }) {
   // ============================================================
   //  STATE
@@ -715,7 +721,7 @@ export default function NotesTab({
 
   // UI
   const [searchQuery, setSearchQuery] = useState('')
-  const [activeCategory, setActiveCategory] = useState('All')
+  const [activeCategory, setActiveCategory] = useState(scopeCategory || 'All')
   const [selectedNotes, setSelectedNotes] = useState([])
   const [selectionMode, setSelectionMode] = useState(false)
   const [viewMode, setViewMode] = useState('home')
@@ -724,7 +730,7 @@ export default function NotesTab({
   // Form
   const [title, setTitle] = useState('')
   const [noteText, setNoteText] = useState('')
-  const [category, setCategory] = useState('')
+  const [category, setCategory] = useState(scopeCategory || '')
   const [fontFamily, setFontFamily] = useState('Inter')
   const [fontSize, setFontSize] = useState('16')
   const [titleFont, setTitleFont] = useState('Inter')
@@ -841,11 +847,12 @@ export default function NotesTab({
     if (!user || !supabase) return
     setLoading(true)
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('notes')
         .select('*')
         .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
+    if (scopeCategory) query = query.eq('category', scopeCategory)
+    const { data, error } = await query.order('created_at', { ascending: false })
       if (!error) {
         setNotes(data || [])
         const savedFavorites = JSON.parse(localStorage.getItem('note_favorites') || '[]')
@@ -857,7 +864,7 @@ export default function NotesTab({
       console.error('Fetch notes error:', e)
     }
     setLoading(false)
-  }, [user, supabase])
+  }, [user, supabase, scopeCategory])
 
   // ============================================================
   //  FILE HANDLING (IndexedDB)
@@ -924,7 +931,7 @@ export default function NotesTab({
       font_family: fontFamily,
       title_font: titleFont,
       font_size: parseInt(fontSize),
-      category: category.trim() || 'Uncategorized',
+      category: scopeCategory || category.trim() || 'Uncategorized',
       user_id: user.id,
       date: selectedDate,
       metadata: metadata
@@ -947,6 +954,7 @@ export default function NotesTab({
       setSaveStatus('Saved ✓')
       setTimeout(() => setSaveStatus(''), 1500)
       showToast('Note updated!', 'success')
+      onNoteSaved?.({ id: editingNote.id, ...noteData })
       setEditingNote(null)
       resetEditor()
       await fetchNotes()
@@ -979,7 +987,7 @@ export default function NotesTab({
   const resetEditor = () => {
     setTitle('')
     setNoteText('')
-    setCategory('')
+    setCategory(scopeCategory || '')
     setCodeBlocks([])
     setFileIds([])
     setFileData([])
@@ -1001,7 +1009,7 @@ export default function NotesTab({
         const parsed = JSON.parse(draft)
         setTitle(parsed.title || '')
         setNoteText(parsed.noteText || '')
-        setCategory(parsed.category || '')
+        setCategory(scopeCategory || parsed.category || '')
         setCodeBlocks(parsed.codeBlocks || [])
         setFileIds(parsed.fileIds || [])
         setAudioFileIds(parsed.audioFileIds || [])
@@ -1017,7 +1025,7 @@ export default function NotesTab({
     setFontFamily(note.font_family || 'Inter')
     setTitleFont(note.title_font || 'Inter')
     setFontSize(note.font_size?.toString() || '16')
-    setCategory(note.category || '')
+    setCategory(scopeCategory || note.category || '')
     setCodeBlocks(note.metadata?.code_blocks || [])
     
     const fileIdsFromMeta = note.metadata?.file_ids || []
@@ -1035,6 +1043,12 @@ export default function NotesTab({
     setSaveStatus('')
     setHasUnsavedChanges(false)
   }
+
+  useEffect(() => {
+    if (!initialNoteId) return
+    const note = notes.find(item => String(item.id) === String(initialNoteId))
+    if (note) { openEditNote(note); onInitialNoteOpened?.() }
+  }, [initialNoteId, notes, onInitialNoteOpened])
 
   const deleteNote = async (id) => {
     const note = notes.find(n => n.id === id)
@@ -1105,7 +1119,7 @@ export default function NotesTab({
     setEditingNote(null)
     setTitle(`${note.title} (Copy)`)
     setNoteText(note.content)
-    setCategory(note.category || '')
+    setCategory(scopeCategory || note.category || '')
     setFontFamily(note.font_family || 'Inter')
     setTitleFont(note.title_font || 'Inter')
     setFontSize(note.font_size?.toString() || '16')
@@ -1898,7 +1912,7 @@ export default function NotesTab({
           const parsed = JSON.parse(draft)
           setTitle(parsed.title || '')
           setNoteText(parsed.noteText || '')
-          setCategory(parsed.category || '')
+          setCategory(scopeCategory || parsed.category || '')
           setCodeBlocks(parsed.codeBlocks || [])
           setFileIds(parsed.fileIds || [])
           setAudioFileIds(parsed.audioFileIds || [])
@@ -1979,16 +1993,23 @@ export default function NotesTab({
     fetchNotes()
   }, [fetchNotes])
 
+  useEffect(() => {
+    if (scopeCategory) {
+      setCategory(scopeCategory)
+      setActiveCategory(scopeCategory)
+    }
+  }, [scopeCategory])
+
   // ============================================================
   //  RENDER: HOME VIEW
   // ============================================================
 
   if (viewMode === 'home') {
     return (
-      <div className="notes-tab">
+      <div className={`notes-tab ${embedded ? 'notes-tab-embedded' : ''}`}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', flexWrap: 'wrap', gap: '8px' }}>
-          <div className="section-title" style={{ marginBottom: 0 }}>Notes</div>
+          <div className="section-title" style={{ marginBottom: 0 }}>{embedded ? 'Notes in this Idea Box' : 'Notes'}</div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             {selectionMode ? (
               <>
@@ -2092,7 +2113,7 @@ export default function NotesTab({
           </div>
         </div>
 
-        <div className="section-subtitle">Capture, organize and retrieve information quickly.</div>
+        <div className="section-subtitle">{embedded ? `Every note here belongs to ${scopeCategory}. The full Notes editor and its tools are available.` : 'Capture, organize and retrieve information quickly.'}</div>
 
         {/* Search Bar */}
         <div className="search-wrapper" style={{ position: 'relative', marginBottom: '12px' }}>
@@ -2167,7 +2188,7 @@ export default function NotesTab({
         </div>
 
         {/* Category Tabs */}
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
+        {!scopeCategory && <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
           {['All', ...new Set(notes.map(n => n.category || 'Uncategorized'))].map((cat) => {
             const count = cat === 'All'
               ? filteredNotes.length
@@ -2198,11 +2219,11 @@ export default function NotesTab({
           >
             + Category
           </button>
-        </div>
+        </div>}
 
         {/* Notes Grid */}
         {loading ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
+          <div className="notes-grid notes-grid-loading" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
             {[1,2,3,4,5,6].map(i => (
               <div key={i} className="card" style={{ padding: '20px', minHeight: '120px' }}>
                 <div className="skeleton skeleton-title" style={{ width: '70%', height: '20px', marginBottom: '8px' }} />
@@ -2212,7 +2233,7 @@ export default function NotesTab({
             ))}
           </div>
         ) : filteredNotes.length > 0 ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px', alignItems: 'start' }}>
+          <div className="notes-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px', alignItems: 'start' }}>
             {filteredNotes.map((note, index) => {
               const isSelected = selectedNotes.includes(note.id)
               const isFavorite = favorites.includes(note.id)
@@ -2221,7 +2242,7 @@ export default function NotesTab({
               return (
                 <div
                   key={note.id}
-                  className="card"
+                  className="card note-card"
                   onClick={() => {
                     if (selectionMode) {
                       toggleSelect(note.id)
@@ -2428,6 +2449,7 @@ export default function NotesTab({
                     </span>
                     <span style={{ fontSize: '11px', opacity: 0.6 }}>{formatNoteTime(note.created_at)}</span>
                   </div>
+                  {embedded && onPlaceNote && <button onClick={(event) => { event.stopPropagation(); onPlaceNote(note) }} className="btn btn-ghost btn-sm" style={{ marginTop: '10px', padding: '6px 10px', fontSize: '11px' }}>Place on canvas ↗</button>}
                 </div>
               )
             })}
@@ -2528,7 +2550,7 @@ export default function NotesTab({
   // ============================================================
 
   return (
-    <div style={{
+    <div className={embedded ? 'notes-editor-embedded' : ''} style={{
       maxWidth: focusMode ? '100%' : '900px',
       margin: '0 auto',
       padding: focusMode ? '0' : '0'
@@ -2555,6 +2577,7 @@ export default function NotesTab({
         </button>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {embedded && editingNote && onPlaceNote && <button onClick={() => { if (hasUnsavedChanges) { showToast('Save this note before placing it on the canvas.', 'info'); return } onPlaceNote(editingNote) }} className="btn btn-ghost btn-sm" style={{ padding: '6px 10px', fontSize: '12px' }}>Place on canvas</button>}
           <button
             onClick={() => setFocusMode(!focusMode)}
             className="btn btn-ghost btn-sm"
@@ -2599,15 +2622,15 @@ export default function NotesTab({
           }}
         />
 
-        {/* Category & Favorites */}
+        {/* Category is inherited in Idea Box; ordinary Notes keeps its category editor. */}
         <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
+          {!scopeCategory && <input
             value={category}
             onChange={(e) => { setCategory(e.target.value); setHasUnsavedChanges(true) }}
             placeholder="Add a category"
             className="input"
             style={{ fontSize: '14px', padding: '4px 12px', width: '200px' }}
-          />
+          />}
           <button
             onClick={() => editingNote && toggleFavorite(editingNote.id)}
             className="btn btn-ghost btn-sm"

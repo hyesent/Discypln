@@ -5,6 +5,7 @@ import Dashboard from './Dashboard'
 import NotesTab from './NotesTab'
 import TasksTab from './TasksTab'
 import JournalTab from './JournalTab'
+import IdeaBoxTab from './IdeaBoxTab'
 import StatsModal from './StatsModal'
 import TrashModal from './TrashModal'
 
@@ -122,6 +123,18 @@ const IconFolder = ({ size = 18 }) => (
   </svg>
 )
 
+const AppNavIcon = ({ name, size = 18 }) => {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
+  const paths = {
+    dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+    notes: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h6" /></>,
+    tasks: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="m7 10 2 2 4-4M7 16h10" /></>,
+    journal: <><path d="M5 3h14a2 2 0 0 1 2 2v16H7a3 3 0 0 1-3-3V5a2 2 0 0 1 1-2z" /><path d="M8 8h9M8 12h9M8 16h6" /></>,
+    ideabox: <><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2z" /><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" /></>
+  }
+  return <svg {...common}>{paths[name] || paths.dashboard}</svg>
+}
+
 const LogoIcon = ({ className = '' }) => (
   <svg className={className} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <defs>
@@ -234,6 +247,7 @@ export default function App() {
 
   // ===== Navigation =====
   const [currentView, setCurrentView] = useState('dashboard')
+  const [journeyTaskRequest, setJourneyTaskRequest] = useState(null)
 
   // ===== UI =====
   const [currentTime, setCurrentTime] = useState(new Date())
@@ -753,7 +767,7 @@ export default function App() {
   return (
     <>
       <div className="bg-glow" />
-      <div className="container fade-in" style={{ position: 'relative', zIndex: 1 }}>
+      <div className={`container app-shell view-${currentView} fade-in`} style={{ position: 'relative', zIndex: 1 }}>
 
         {/* ===== HEADER - LOGO + MENU ON SAME LINE ===== */}
         <header className="app-header">
@@ -761,6 +775,10 @@ export default function App() {
             <div className="logo-container">
               <LogoIcon className="logo-svg" />
               <span className="logo-text">iscypln</span>
+            </div>
+            <div className="header-brand-note">
+              <span>YOUR PERSONAL WORKSPACE</span>
+              <small>Stay focused. Stay intentional.</small>
             </div>
           </div>
 
@@ -959,17 +977,19 @@ export default function App() {
           </div>
         </header>
 
-        {/* ===== CAPSULE NAV (Only when NOT on dashboard) ===== */}
-        {currentView !== 'dashboard' && (
-          <nav className="capsule-nav">
+        {/* ===== PRIMARY APP NAVIGATION ===== */}
+        {currentView !== 'ideabox' && (
+          <nav className="capsule-nav" aria-label="Main navigation">
             <div className="capsule-nav-inner">
-              {['notes', 'tasks', 'journal'].map((tab) => (
+              {['dashboard', 'notes', 'tasks', 'journal', 'ideabox'].map((tab) => (
                 <button
                   key={tab}
                   className={currentView === tab ? 'active' : ''}
                   onClick={() => setCurrentView(tab)}
+                  aria-current={currentView === tab ? 'page' : undefined}
                 >
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                  <AppNavIcon name={tab} size={17} />
+                  <span>{tab === 'ideabox' ? 'Idea Box' : tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
                 </button>
               ))}
             </div>
@@ -977,6 +997,7 @@ export default function App() {
         )}
 
         {/* ===== CONTENT ===== */}
+        <main className={`app-content app-content-${currentView}`}>
         {currentView === 'dashboard' && (
           <Dashboard
             user={user}
@@ -1001,6 +1022,20 @@ export default function App() {
             supabase={supabase}
             showToast={showToast}
             addToTrash={addToTrash}
+            journeyTaskRequest={journeyTaskRequest}
+            onJourneyTaskRequestHandled={requestId => setJourneyTaskRequest(current => current?.id === requestId ? null : current)}
+          />
+        )}
+
+        {currentView === 'ideabox' && (
+          <IdeaBoxTab
+            user={user}
+            supabase={supabase}
+            showToast={showToast}
+            onAddJourneyTask={journeyName => {
+              setJourneyTaskRequest({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, journeyName })
+              setCurrentView('tasks')
+            }}
           />
         )}
 
@@ -1011,6 +1046,24 @@ export default function App() {
             showToast={showToast}
             addToTrash={addToTrash}
           />
+        )}
+        </main>
+
+        {/* Compact mobile navigation; the Idea Box owns its own canvas controls. */}
+        {currentView !== 'ideabox' && (
+          <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+            {['dashboard', 'notes', 'tasks', 'journal', 'ideabox'].map((tab) => (
+              <button
+                key={tab}
+                className={currentView === tab ? 'active' : ''}
+                onClick={() => setCurrentView(tab)}
+                aria-current={currentView === tab ? 'page' : undefined}
+              >
+                <AppNavIcon name={tab} size={19} />
+                <span>{tab === 'ideabox' ? 'Ideas' : tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
+              </button>
+            ))}
+          </nav>
         )}
 
         {/* ===== MODALS ===== */}

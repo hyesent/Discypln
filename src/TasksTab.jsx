@@ -194,7 +194,7 @@ async function ensurePushSubscription() {
 // ============================================================
 //  MAIN COMPONENT
 // ============================================================
-export default function TasksTab({ user, supabase, showToast, addToTrash }) {
+export default function TasksTab({ user, supabase, showToast, addToTrash, journeyTaskRequest, onJourneyTaskRequestHandled }) {
   const toast = useCallback((msg, type) => { if (typeof showToast === 'function') showToast(msg, type) }, [showToast])
   const trash = useCallback((b, i) => { if (typeof addToTrash === 'function') addToTrash(b, i) }, [addToTrash])
 
@@ -221,6 +221,20 @@ export default function TasksTab({ user, supabase, showToast, addToTrash }) {
   const [taskTag, setTaskTag] = useState('general')
   const [taskLabels, setTaskLabels] = useState('')
   const [taskSaving, setTaskSaving] = useState(false)
+  const [journeyPrefillActive, setJourneyPrefillActive] = useState(false)
+
+  const closeAddTaskModal = () => {
+    setShowAddTask(false)
+    if (journeyPrefillActive) { setTaskLabels(''); setJourneyPrefillActive(false) }
+  }
+
+  useEffect(() => {
+    if (!journeyTaskRequest?.id || !journeyTaskRequest?.journeyName) return
+    setTaskLabels(['Journey', journeyTaskRequest.journeyName].join(', '))
+    setJourneyPrefillActive(true)
+    setShowAddTask(true)
+    onJourneyTaskRequestHandled?.(journeyTaskRequest.id)
+  }, [journeyTaskRequest?.id, journeyTaskRequest?.journeyName, onJourneyTaskRequestHandled])
 
   // ---- ui ----
   const [activeTaskCategory, setActiveTaskCategory] = useState('daily')
@@ -545,7 +559,7 @@ export default function TasksTab({ user, supabase, showToast, addToTrash }) {
     if (error) { toast('Error adding task: ' + error.message, 'error') }
     else {
       setTask(''); setTaskTime(''); setTaskDueDate(''); setTaskMinutes(30)
-      setTaskTag('general'); setTaskLabels(''); setSubTasksToAdd([]); setNewSubTask('')
+      setTaskTag('general'); setTaskLabels(''); setJourneyPrefillActive(false); setSubTasksToAdd([]); setNewSubTask('')
       toast('Task added!', 'success')
       setShowAddTask(false)
       await fetchTasks()
@@ -1451,11 +1465,11 @@ export default function TasksTab({ user, supabase, showToast, addToTrash }) {
   const renderAddTaskModal = () => {
     if (!showAddTask) return null
     return (
-      <div className="stats-modal-overlay" onClick={() => !taskSaving && setShowAddTask(false)}>
+      <div className="stats-modal-overlay" onClick={() => !taskSaving && closeAddTaskModal()}>
         <div className="stats-modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
           <div className="stats-modal-header">
             <div className="stats-modal-title">New Task</div>
-            <button className="stats-modal-close" onClick={() => setShowAddTask(false)}><IconX size={18} /></button>
+            <button className="stats-modal-close" onClick={() => closeAddTaskModal()}><IconX size={18} /></button>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1532,7 +1546,7 @@ export default function TasksTab({ user, supabase, showToast, addToTrash }) {
             )}
 
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-              <button onClick={() => setShowAddTask(false)} className="btn btn-ghost" style={{ flex: 1 }}>Cancel</button>
+              <button onClick={() => closeAddTaskModal()} className="btn btn-ghost" style={{ flex: 1 }}>Cancel</button>
               <button onClick={addTask} disabled={taskSaving || !task.trim()} className="btn btn-primary" style={{ flex: 2, gap: 6 }}>
                 <IconPlus size={16} /> {taskSaving ? 'Adding...' : 'Add Task'}
               </button>
@@ -1606,7 +1620,7 @@ export default function TasksTab({ user, supabase, showToast, addToTrash }) {
   //  ROOT
   // ============================================================
   return (
-    <div style={{ width: '100%', maxWidth: '100%', paddingBottom: (page === 'activeTasks' || page === 'taskList') ? 90 : 0 }}>
+    <div className="tasks-view" style={{ width: '100%', maxWidth: '100%', paddingBottom: (page === 'activeTasks' || page === 'taskList') ? 90 : 0 }}>
       {page === 'tasks' && renderTasksPage()}
       {page === 'activeTasks' && renderActiveTasksPage()}
       {page === 'taskList' && renderTaskListPage()}

@@ -351,7 +351,7 @@ export default function Dashboard({ user, supabase, onNavigate, onOpenStats }) {
   return (
     <>
       {/* ===== GREETING & STATS CARD ===== */}
-      <div className="stats-hero" style={{ marginBottom: '24px' }}>
+      <div className="stats-hero dashboard-hero" style={{ marginBottom: '24px' }}>
         <div style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -471,15 +471,24 @@ export default function Dashboard({ user, supabase, onNavigate, onOpenStats }) {
       </div>
 
       {/* ===== FEATURE CARDS - Responsive Grid ===== */}
+      <div className="dashboard-section-heading">
+        <div>
+          <div className="tiny-label">YOUR WORKSPACE</div>
+          <div className="section-title">Pick up where you left off</div>
+          <div className="section-subtitle">Your tools, gathered in one calm space.</div>
+        </div>
+      </div>
       <div className="dashboard-feature-grid">
         {/* Notes Card */}
         <div
-          className="card card-glow"
+          className="card card-glow dashboard-feature-card feature-notes"
+          role="button" tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('notes') } }}
           style={{ cursor: 'pointer', padding: '24px' }}
           onClick={() => onNavigate('notes')}
         >
-          <div style={{ marginBottom: '8px' }}>
-            <IconNotes size={28} />
+          <div className="feature-icon-wrap">
+            <IconNotes size={24} />
           </div>
           <div className="card-title">Notes</div>
           <div className="caption" style={{ marginBottom: '12px', color: 'var(--text-tertiary)' }}>
@@ -493,12 +502,14 @@ export default function Dashboard({ user, supabase, onNavigate, onOpenStats }) {
 
         {/* Tasks Card */}
         <div
-          className="card card-glow"
+          className="card card-glow dashboard-feature-card feature-tasks"
+          role="button" tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('tasks') } }}
           style={{ cursor: 'pointer', padding: '24px' }}
           onClick={() => onNavigate('tasks')}
         >
-          <div style={{ marginBottom: '8px' }}>
-            <IconTasks size={28} />
+          <div className="feature-icon-wrap">
+            <IconTasks size={24} />
           </div>
           <div className="card-title">Tasks</div>
           <div className="caption" style={{ marginBottom: '12px', color: 'var(--text-tertiary)' }}>
@@ -512,14 +523,35 @@ export default function Dashboard({ user, supabase, onNavigate, onOpenStats }) {
           </div>
         </div>
 
+        {/* Idea Box Card */}
+        <div
+          className="card card-glow dashboard-feature-card feature-ideabox"
+          role="button" tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('ideabox') } }}
+          style={{ cursor: 'pointer', padding: '24px' }}
+          onClick={() => onNavigate('ideabox')}
+        >
+          <div className="feature-icon-wrap">✳</div>
+          <div className="card-title">Idea Box</div>
+          <div className="caption" style={{ marginBottom: '12px', color: 'var(--text-tertiary)' }}>
+            Build ideas visually with pages, notes, diagrams and connected thoughts.
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="tiny-label">Visual thinking workspace</span>
+            <span style={{ color: 'var(--brand-blue)', fontSize: '14px', fontWeight: 500 }}>Open →</span>
+          </div>
+        </div>
+
         {/* Journal Card */}
         <div
-          className="card card-glow"
+          className="card card-glow dashboard-feature-card feature-journal"
+          role="button" tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('journal') } }}
           style={{ cursor: 'pointer', padding: '24px' }}
           onClick={() => onNavigate('journal')}
         >
-          <div style={{ marginBottom: '8px' }}>
-            <IconJournal size={28} />
+          <div className="feature-icon-wrap">
+            <IconJournal size={24} />
           </div>
           <div className="card-title">Journal</div>
           <div className="caption" style={{ marginBottom: '12px', color: 'var(--text-tertiary)' }}>
