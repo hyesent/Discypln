@@ -8,6 +8,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'react-chartjs-2'
 import { saveFile, getFile, deleteFile, getFileUrl, getFilesByEntry, deleteFilesByEntry } from './lib'
+import { getUserErrorMessage } from './errorMessages'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -252,7 +253,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
       else setFileData([])
     } catch (e) {
       console.error('Fetch journal error:', e)
-      showToast?.(`Couldn't load journal entries: ${e.message || 'Unknown database error'}`, 'error')
+      showToast?.(`Your journal entries couldn't be loaded. ${getUserErrorMessage(e, 'load')}`, 'error')
       setJournalEntries([])
     } finally {
       setLoading(false)
@@ -373,7 +374,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     })
 
     if (error) {
-      showToast('Error saving journal: ' + error.message, 'error')
+      showToast('Your journal entry could not be saved. ' + getUserErrorMessage(error, 'save'), 'error')
     } else {
       setJournalEntry('')
       setJournalMood('')
@@ -587,7 +588,7 @@ export default function JournalTab({ user, supabase, showToast, addToTrash }) {
     const monthLabel = journalCalendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
     return (
       <div className={`journal-view journal-archive journal-archive-${journalBrowseMode}`}>
-        <div className="journal-subnav"><button onClick={() => setJournalPage('home')}>← Your journal</button><span>YOUR CALENDAR</span><button onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button></div>
+        <div className="journal-subnav"><span>YOUR CALENDAR</span><button onClick={() => { setJournalSelectedDate(todayKey); setJournalEntry(''); setJournalMood(''); setJournalTags(''); setJournalPage('editor') }}>＋ New entry</button></div>
         <header className="journal-archive-head"><div><span className="journal-eyebrow">YOUR PERSONAL RECORD</span><h1>Your journal calendar</h1><p>Choose a day with a dot to revisit what you wrote and the moments you kept.</p></div><div className="journal-archive-count"><strong>{loading ? '…' : journalEntries.length}</strong><span>ENTRIES</span></div></header>
         <div className="journal-browse-controls"><button className={journalBrowseMode === 'month' ? 'active' : ''} onClick={() => setJournalBrowseMode('month')}>Calendar</button><button className={journalBrowseMode === 'timeline' ? 'active' : ''} onClick={() => setJournalBrowseMode('timeline')}>Timeline</button></div>
         {journalBrowseMode === 'month' ? (

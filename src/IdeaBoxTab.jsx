@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf'
 import { Chart as ReactChart } from 'react-chartjs-2'
 import 'chart.js/auto'
 import { saveFile, getFile, deleteFilesByEntry } from './lib'
+import { getUserErrorMessage } from './errorMessages'
 import NotesTab from './NotesTab'
 import './IdeaBox.css'
 
@@ -169,7 +170,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
       const { data, error } = await supabase.from('idea_boxes').select('id,user_id,title,description,pages,created_at,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false })
       if (cancelled) return
       if (error) {
-        showToast?.(`Could not load Idea Boxes from your account: ${error.message}`, 'error')
+        showToast?.(`Could not load your Idea Boxes. ${getUserErrorMessage(error, 'load')}`, 'error')
         setBoxesCloudReady(true)
         return
       }
@@ -183,7 +184,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
           const rows = localBoxes.map(box => ({ id: box.id, user_id: user.id, title: box.title, description: box.description || '', pages: box.pages, created_at: box.createdAt || new Date().toISOString(), updated_at: new Date().toISOString() }))
           const { error: migrateError } = await supabase.from('idea_boxes').upsert(rows, { onConflict: 'id' })
           if (cancelled) return
-          if (migrateError) showToast?.(`Your existing Idea Boxes remain on this device, but could not be copied to your account: ${migrateError.message}`, 'error')
+          if (migrateError) showToast?.(`Your existing Idea Boxes remain on this device, but could not be copied to your account: ${getUserErrorMessage(migrateError, 'save')}`, 'error')
           else showToast?.('Your existing Idea Boxes were added to your account.', 'success')
         }
       }
@@ -209,7 +210,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
     const rows = boxes.map(box => ({ id: String(box.id), user_id: user.id, title: box.title, description: box.description || '', pages: box.pages, created_at: box.createdAt || new Date().toISOString(), updated_at: new Date().toISOString() }))
     const timer = window.setTimeout(async () => {
       const { error } = await supabase.from('idea_boxes').upsert(rows, { onConflict: 'id' })
-      if (error) showToast?.(`Idea Box changes could not be saved to your account: ${error.message}`, 'error')
+      if (error) showToast?.(`Your Idea Box changes could not be saved. ${getUserErrorMessage(error, 'save')}`, 'error')
     }, 550)
     return () => window.clearTimeout(timer)
   }, [boxes, storageKey, boxesCloudReady, supabase, user?.id])
@@ -242,7 +243,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
     const rows = legacyNotes.map(note => ({ title: note.title || 'Untitled note', content: note.body || '', font_family: 'Inter', title_font: 'Inter', font_size: 16, category: activeBox.title, user_id: user.id, date: localDate(), metadata: { file_ids: [], audio_file_ids: [], code_blocks: [], favorite: false, archived: false } }))
     const { error } = await supabase.from('notes').insert(rows)
     setImportingLegacy(false)
-    if (error) { showToast?.(`Could not import earlier notes: ${error.message}`, 'error'); return }
+    if (error) { showToast?.(`Earlier notes could not be imported. ${getUserErrorMessage(error, 'save')}`, 'error'); return }
     localStorage.setItem(`${legacyNotesKey}-migrated`, 'true'); setLegacyMigrated(true); showToast?.(`${rows.length} earlier note${rows.length === 1 ? '' : 's'} imported into ${activeBox.title}.`, 'success')
   }
 
@@ -269,7 +270,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
         const previousBox = boxes.find(box => box.id === modal.editingId)
         if (previousBox && previousBox.title !== nextTitle && supabase && user?.id) {
           const { error } = await supabase.from('notes').update({ category: nextTitle }).eq('user_id', user.id).eq('category', previousBox.title)
-          if (error) { showToast?.(`The Idea Box could not be renamed because its notes could not be reassigned: ${error.message}`, 'error'); return }
+          if (error) { showToast?.(`The Idea Box could not be renamed because its notes could not be reassigned. ${getUserErrorMessage(error, 'save')}`, 'error'); return }
         }
         setBoxes(prev => prev.map(box => box.id === modal.editingId ? { ...box, title: nextTitle, description: form.description?.trim() || '' } : box))
         onBoxChange?.({ id: modal.editingId, title: nextTitle, description: form.description?.trim() || '' })
@@ -398,7 +399,7 @@ function CanvasWorkspace({ user, supabase, showToast, onBack, onNavigateDashboar
       onBoxChange?.({ id: imported.id, title: imported.title })
       showToast?.('Idea Box data imported. Image references work where their original files are still available in local storage.', 'success')
     } catch (error) {
-      showToast?.(error.message || 'Could not import this Idea Box file.', 'error')
+      showToast?.(getUserErrorMessage(error, 'upload'), 'error')
     }
   }
 
@@ -602,7 +603,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
       const { data, error } = await supabase.from('journeys').select('*').eq('user_id', user.id).order('created_at', { ascending: false })
       if (cancelled) return
       if (error) {
-        showToast?.(`Could not load Journeys from your account: ${error.message}`, 'error')
+        showToast?.(`Could not load your Journeys. ${getUserErrorMessage(error, 'load')}`, 'error')
         setJourneysCloudReady(true)
         return
       }
@@ -614,7 +615,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
           const rows = localJourneys.map(journey => journeyToRow(journey, user.id))
           const { error: migrationError } = await supabase.from('journeys').upsert(rows, { onConflict: 'id' })
           if (cancelled) return
-          if (migrationError) showToast?.(`Existing Journeys remain on this device, but could not be copied to your account: ${migrationError.message}`, 'error')
+          if (migrationError) showToast?.(`Existing Journeys remain on this device, but could not be copied to your account: ${getUserErrorMessage(migrationError, 'save')}`, 'error')
           else showToast?.('Your existing Journeys and milestones were added to your account.', 'success')
 
           // Older Journey tasks were stored only inside local Journey records.
@@ -659,7 +660,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
               })
               if (rowsToInsert.length) {
                 const { error: taskMigrationError } = await supabase.from('tasks').insert(rowsToInsert)
-                if (taskMigrationError) showToast?.(`Some older Journey tasks could not be moved into Tasks: ${taskMigrationError.message}`, 'error')
+                if (taskMigrationError) showToast?.(`Some older Journey tasks could not be moved into Tasks: ${getUserErrorMessage(taskMigrationError, 'save')}`, 'error')
               }
             }
           }
@@ -687,7 +688,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     const rows = journeys.map(journey => journeyToRow(journey, user.id))
     const timer = window.setTimeout(async () => {
       const { error } = await supabase.from('journeys').upsert(rows, { onConflict: 'id' })
-      if (error) showToast?.(`Journey changes could not be saved to your account: ${error.message}`, 'error')
+      if (error) showToast?.(`Your Journey changes could not be saved. ${getUserErrorMessage(error, 'save')}`, 'error')
     }, 500)
     return () => window.clearTimeout(timer)
   }, [key, journeys, journeysCloudReady, supabase, user?.id])
@@ -698,7 +699,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     let cancelled = false
     supabase.from('tasks').select('*').eq('user_id', user.id).then(({ data, error }) => {
       if (cancelled) return
-      if (error) { showToast?.(`Could not load Journey tasks: ${error.message}`, 'error'); return }
+      if (error) { showToast?.(`Could not load Journey tasks. ${getUserErrorMessage(error, 'load')}`, 'error'); return }
       setJourneyTasks(data || [])
     })
     return () => { cancelled = true }
@@ -710,7 +711,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     setJourneys(prev => prev.filter(item => item.id !== journey.id))
     if (supabase && user?.id) {
       const { error } = await supabase.from('journeys').delete().eq('id', journey.id).eq('user_id', user.id)
-      if (error) { showToast?.(`Journey could not be moved to Trash: ${error.message}`, 'error'); return }
+      if (error) { showToast?.(`Journey could not be moved to Trash. ${getUserErrorMessage(error, 'delete')}`, 'error'); return }
     }
     if (journeyId === journey.id) { setJourneyId(null); setSection('home') }
     showToast?.('Journey moved to Trash', 'success')
@@ -731,7 +732,7 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     if (category === 'weekly') { const weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday']; const targetDay = Math.max(0, weekdays.indexOf(taskForm.weekday || 'monday')); const now = dateAtNoon(today); dueDate = addDays(today, (targetDay - now.getDay() + 7) % 7) }
     const payload = { user_id: user.id, content: taskForm.content.trim(), category, type, weekday: category === 'weekly' ? (taskForm.weekday || 'monday') : null, time: taskForm.time || null, due_date: dueDate, difficulty: taskForm.difficulty || 'medium', estimated_minutes: Math.max(5, Math.min(600, Number(taskForm.estimated_minutes) || 30)), category_tag: taskForm.category_tag || 'general', labels: ['Journey', activeJourney.title], done: false, subtasks: [], reset_count: 0, last_completed_on: null, shift_minutes: 0, shift_date: null, active_started_at: null, created_at: new Date().toISOString() }
     const { data, error } = await supabase.from('tasks').insert(payload).select('*').single()
-    if (error) { showToast?.(`Could not add this Journey task: ${error.message}`, 'error'); return }
+    if (error) { showToast?.(`Could not add this Journey task. ${getUserErrorMessage(error, 'save')}`, 'error'); return }
     setJourneyTasks(prev => [data, ...prev])
     setModal(null)
     showToast?.('Task added to this Journey', 'success')
@@ -742,13 +743,13 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     const nextTitle = form.title.trim()
     if (previousTitle !== nextTitle && supabase && user?.id) {
       const { data, error } = await supabase.from('tasks').select('id,labels').eq('user_id', user.id)
-      if (error) { showToast?.(`Could not update the Journey task labels: ${error.message}`, 'error'); return }
+      if (error) { showToast?.(`Could not update the Journey task labels. ${getUserErrorMessage(error, 'save')}`, 'error'); return }
       const linked = (data || []).filter(task => Array.isArray(task.labels) && task.labels[0] === 'Journey' && task.labels[1] === previousTitle)
       for (const task of linked) {
         const labels = [...task.labels]
         labels[1] = nextTitle
         const { error: updateError } = await supabase.from('tasks').update({ labels }).eq('id', task.id).eq('user_id', user.id)
-        if (updateError) { showToast?.(`Could not rename all Journey task labels: ${updateError.message}`, 'error'); return }
+        if (updateError) { showToast?.(`Could not rename all Journey task labels: ${getUserErrorMessage(updateError, 'save')}`, 'error'); return }
       }
       setJourneyTasks(prev => prev.map(task => Array.isArray(task.labels) && task.labels[0] === 'Journey' && task.labels[1] === previousTitle ? { ...task, labels: [task.labels[0], nextTitle, ...task.labels.slice(2)] } : task))
     }
@@ -812,10 +813,10 @@ function IdeaBoxTab({ user, supabase, showToast, onAddToTrash, onNavigateDashboa
     const nextDone = !task.done
     const now = new Date().toISOString()
     const { error } = await supabase.from('tasks').update({ done: nextDone, active_started_at: null, updated_at: now, ...(task.type === 'habit' ? { last_completed_on: nextDone ? date : null } : {}) }).eq('id', task.id).eq('user_id', user.id)
-    if (error) { showToast?.(`Could not update task: ${error.message}`, 'error'); return }
+    if (error) { showToast?.(`Could not update the task. ${getUserErrorMessage(error, 'save')}`, 'error'); return }
     if (nextDone) {
       const { error: completionError } = await supabase.from('task_completions').upsert({ user_id: user.id, task_id: task.id, content: task.content, category: task.category, completed_on: date, minutes: 0, status: 'completed' }, { onConflict: 'task_id,completed_on' })
-      if (completionError) showToast?.(`Task updated, but its completion record could not be saved: ${completionError.message}`, 'error')
+      if (completionError) showToast?.(`Task updated, but its completion record could not be saved: ${getUserErrorMessage(completionError, 'save')}`, 'error')
     } else {
       await supabase.from('task_completions').delete().eq('task_id', task.id).eq('completed_on', date)
     }

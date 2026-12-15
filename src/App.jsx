@@ -9,6 +9,8 @@ import IdeaBoxTab from './IdeaBoxTab'
 import StatsModal from './StatsModal'
 import TrashModal from './TrashModal'
 import { deleteFilesByEntry } from './lib'
+import ErrorBoundary from './ErrorBoundary'
+import { getUserErrorMessage } from './errorMessages'
 
 // ===== Supabase =====
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ''
@@ -129,60 +131,6 @@ const AppNavIcon = ({ name, size = 18 }) => {
   }
   return <svg {...common}>{paths[name] || paths.dashboard}</svg>
 }
-
-const LogoIcon = ({ className = '' }) => (
-  <svg className={className} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#22E2FF"/>
-        <stop offset="48%" stopColor="#4A8EFF"/>
-        <stop offset="100%" stopColor="#B43DFF"/>
-      </linearGradient>
-      <linearGradient id="innerGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#ffffff" stopOpacity="0.2"/>
-        <stop offset="100%" stopColor="#ffffff" stopOpacity="0"/>
-      </linearGradient>
-      <filter id="glow">
-        <feGaussianBlur stdDeviation="7"/>
-      </filter>
-      <filter id="shadow">
-        <feDropShadow dx="0" dy="8" stdDeviation="16" floodColor="#4A8EFF" floodOpacity="0.3"/>
-        <feDropShadow dx="0" dy="2" stdDeviation="4" floodColor="#B43DFF" floodOpacity="0.2"/>
-      </filter>
-      <mask id="cutouts">
-        <rect width="512" height="512" fill="white"/>
-        <path fill="black" d="M70 162 H198 Q212 162 212 174 Q212 186 198 186 H70 Q54 186 54 174 Q54 162 70 162 Z"/>
-        <path fill="black" d="M60 228 H222 Q238 228 238 242 Q238 256 222 256 H60 Q44 256 44 242 Q44 228 60 228 Z"/>
-        <path fill="black" d="M72 296 H184 L212 330 H70 Q54 330 54 314 Q54 296 72 296 Z"/>
-      </mask>
-      <g id="sparkle">
-        <path d="M0-24 C0-8 8 0 24 0 C8 0 0 8 0 24 C0 8 -8 0 -24 0 C-8 0 0-8 0-24Z" fill="#ffffff"/>
-      </g>
-    </defs>
-    <g filter="url(#glow) url(#shadow)">
-      <g mask="url(#cutouts)">
-        <path fill="url(#logoGrad)" d="M176 74 H288 C408 74 472 150 472 256 C472 362 408 438 288 438 H176 Q146 438 146 406 V106 Q146 74 176 74 Z"/>
-        <path fill="url(#innerGlow)" d="M176 74 H288 C408 74 472 150 472 256 C472 362 408 438 288 438 H176 Q146 438 146 406 V106 Q146 74 176 74 Z"/>
-      </g>
-      <path fill="#0F1115" d="M236 122 Q214 122 214 144 V368 Q214 390 236 390 H282 C365 390 414 338 414 256 C414 174 365 122 282 122 Z"/>
-      <path fill="none" stroke="#000" strokeOpacity="0.3" strokeWidth="4" d="M236 122 Q214 122 214 144 V368 Q214 390 236 390 H282 C365 390 414 338 414 256 C414 174 365 122 282 122 Z"/>
-      <path fill="none" stroke="#ffffff" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" d="M242 262 L274 296 L338 214"/>
-      <path fill="none" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="50" strokeLinecap="round" strokeLinejoin="round" d="M242 262 L274 296 L338 214"/>
-    </g>
-    <use href="#sparkle" x="80" y="80" transform="scale(0.8)" opacity="0.9">
-      <animateTransform attributeName="transform" type="translate" values="0,0; -6,-6; 0,0" dur="4s" repeatCount="indefinite"/>
-    </use>
-    <use href="#sparkle" x="410" y="120" transform="scale(0.6)" opacity="0.7">
-      <animateTransform attributeName="transform" type="translate" values="0,0; 4,-8; 0,0" dur="5s" repeatCount="indefinite"/>
-    </use>
-    <use href="#sparkle" x="430" y="380" transform="scale(0.7)" opacity="0.8">
-      <animateTransform attributeName="transform" type="translate" values="0,0; -8,4; 0,0" dur="4.5s" repeatCount="indefinite"/>
-    </use>
-    <use href="#sparkle" x="90" y="420" transform="scale(0.5)" opacity="0.6">
-      <animateTransform attributeName="transform" type="translate" values="0,0; 6,4; 0,0" dur="3.5s" repeatCount="indefinite"/>
-    </use>
-  </svg>
-)
 
 // ===== HELPERS =====
 const getGreeting = () => {
@@ -378,7 +326,7 @@ export default function App() {
   // ===== Supabase Auth =====
   useEffect(() => {
     if (!supabase) {
-      setAuthError('Supabase not configured. Check your .env file.')
+      setAuthError('Discypln is not connected to its account service yet. Please check the app configuration.')
       return
     }
 
@@ -397,7 +345,7 @@ export default function App() {
       }
     }).catch(err => {
       console.error('Auth session error:', err)
-      setAuthError('Failed to connect to Supabase')
+      setAuthError(getUserErrorMessage(err, 'load'))
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -422,7 +370,7 @@ export default function App() {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
       if (!error) setNotes(data || [])
-    } catch (e) { console.error('Fetch notes error:', e) }
+    } catch (e) { console.error('Fetch notes error:', e); showToast(`Your notes couldn't be loaded. ${getUserErrorMessage(e, 'load')}`, 'error') }
     setLoadingStates(prev => ({ ...prev, notes: false }))
   }
 
@@ -436,7 +384,7 @@ export default function App() {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
       if (!error) setTasks(data || [])
-    } catch (e) { console.error('Fetch tasks error:', e) }
+    } catch (e) { console.error('Fetch tasks error:', e); showToast(`Your tasks couldn't be loaded. ${getUserErrorMessage(e, 'load')}`, 'error') }
     setLoadingStates(prev => ({ ...prev, tasks: false }))
   }
 
@@ -450,7 +398,7 @@ export default function App() {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
       if (!error) setJournalEntries(data || [])
-    } catch (e) { console.error('Fetch journal error:', e) }
+    } catch (e) { console.error('Fetch journal error:', e); showToast(`Your journal couldn't be loaded. ${getUserErrorMessage(e, 'load')}`, 'error') }
     setLoadingStates(prev => ({ ...prev, journal: false }))
   }
 
@@ -464,23 +412,23 @@ export default function App() {
   // ============================================================
 
   async function signUp() {
-    if (!supabase) { setAuthError('Supabase not configured'); return }
+    if (!supabase) { setAuthError('Discypln is not connected to its account service yet. Please check the app configuration.'); return }
     setLoading(true); setAuthError('')
     try {
       const { error } = await supabase.auth.signUp({ email, password })
-      if (error) setAuthError(error.message)
-      else setAuthError('Check email for confirmation link')
-    } catch (e) { setAuthError('Network error. Please try again.') }
+      if (error) setAuthError(getUserErrorMessage(error, 'auth'))
+      else setAuthError('Your account request was received. Check your inbox for a confirmation link if email verification is enabled.')
+    } catch (e) { setAuthError(getUserErrorMessage(e, 'auth')) }
     setLoading(false)
   }
 
   async function signIn() {
-    if (!supabase) { setAuthError('Supabase not configured'); return }
+    if (!supabase) { setAuthError('Discypln is not connected to its account service yet. Please check the app configuration.'); return }
     setLoading(true); setAuthError('')
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) setAuthError(error.message)
-    } catch (e) { setAuthError('Network error. Please try again.') }
+      if (error) setAuthError(getUserErrorMessage(error, 'auth'))
+    } catch (e) { setAuthError(getUserErrorMessage(e, 'auth')) }
     setLoading(false)
   }
 
@@ -545,7 +493,7 @@ export default function App() {
       const { deletedAt, expiresAt, trashType, ...record } = item
       const payload = type === 'journeys' ? { id: String(record.id), user_id: user.id, name: record.title, description: record.original?.plan || record.description || '', created_at: record.createdAt || new Date().toISOString(), starting_date: record.start || null, finishing_date: record.end || null, milestones: record.milestones || [], active_plan: record.activePlan || '', journals: record.journals || {}, idea_box_id: record.ideaBoxId || null, idea_box_name: record.ideaBoxName || null } : type === 'ideaBoxes' ? { id: String(record.id), user_id: user.id, title: record.title, description: record.description || '', pages: record.pages || [], created_at: record.createdAt || new Date().toISOString(), updated_at: new Date().toISOString() } : { ...record, user_id: user.id }
       const { error } = await supabase.from(table).upsert(payload, { onConflict: 'id' })
-      if (error) { showToast(`Restore failed: ${error.message}`, 'error'); return false }
+      if (error) { showToast(`Restore failed. ${getUserErrorMessage(error, 'restore')}`, 'error'); return false }
     }
     setTrash(prev => ({ ...prev, [type]: (prev[type] || []).filter(entry => String(entry.id) !== String(id)) }))
     window.dispatchEvent(new CustomEvent('discypln:item-restored', { detail: { type, item } }))
@@ -792,7 +740,6 @@ export default function App() {
         <div className="container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', position: 'relative', zIndex: 1 }}>
           <div className="glass glass-heavy" style={{ maxWidth: '400px', width: '100%', padding: '32px', borderRadius: 'var(--radius-2xl)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', marginBottom: '12px' }}>
-              <LogoIcon className="logo-svg" style={{ width: '48px', height: '48px' }} />
               <span className="hero-title" style={{ fontSize: '32px' }}>Discypln</span>
             </div>
             <p className="text-secondary text-center" style={{ marginBottom: '24px', fontSize: '14px' }}>Stay focused. Stay disciplined.</p>
@@ -905,7 +852,7 @@ export default function App() {
                         showToast(`Exported ${files.length} file references`, 'success')
                         setShowUserMenu(false)
                       } catch (err) {
-                        showToast('Export failed: ' + err.message, 'error')
+                        showToast('Export failed. ' + getUserErrorMessage(err, 'general'), 'error')
                       }
                     }}
                     className="btn btn-ghost"
@@ -1007,50 +954,50 @@ export default function App() {
         {/* ===== CONTENT ===== */}
         <main className={`app-content app-content-${currentView}`}>
         {currentView === 'dashboard' && (
-          <Dashboard
+          <ErrorBoundary label="Dashboard" resetKey={currentView}><Dashboard
             user={user}
             supabase={supabase}
             onNavigate={setCurrentView}
             onOpenStats={() => setShowStatsModal(true)}
-          />
+          /></ErrorBoundary>
         )}
 
         {currentView === 'notes' && (
-          <NotesTab
+          <ErrorBoundary label="Notes" resetKey={currentView}><NotesTab
             user={user}
             supabase={supabase}
             showToast={showToast}
             onNavigateDashboard={() => setCurrentView('dashboard')}
             addToTrash={addToTrash}
-          />
+          /></ErrorBoundary>
         )}
 
         {currentView === 'tasks' && (
-          <TasksTab
+          <ErrorBoundary label="Tasks" resetKey={currentView}><TasksTab
             user={user}
             supabase={supabase}
             showToast={showToast}
             addToTrash={addToTrash}
-          />
+          /></ErrorBoundary>
         )}
 
         {currentView === 'ideabox' && (
-          <IdeaBoxTab
+          <ErrorBoundary label="Idea Box" resetKey={currentView}><IdeaBoxTab
             user={user}
             supabase={supabase}
             showToast={showToast}
             onAddToTrash={addToTrash}
             onNavigateDashboard={() => setCurrentView('dashboard')}
-          />
+          /></ErrorBoundary>
         )}
 
         {currentView === 'journal' && (
-          <JournalTab
+          <ErrorBoundary label="Journal" resetKey={currentView}><JournalTab
             user={user}
             supabase={supabase}
             showToast={showToast}
             addToTrash={addToTrash}
-          />
+          /></ErrorBoundary>
         )}
         </main>
 

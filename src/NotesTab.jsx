@@ -19,6 +19,25 @@ import jsPDF from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import 'highlight.js/styles/github-dark.css'
 import { saveFile, getFile, getFilesByEntry, deleteFile, deleteFilesByEntry, getFileUrl, getAllFiles } from './lib'
+import { getUserErrorMessage } from './errorMessages'
+
+
+// Older app versions copied structured code blocks into notes.content as fenced
+// Markdown. Strip those exact legacy copies on load so the editor keeps one
+// canonical copy in metadata.code_blocks.
+const stripLegacyCodeBlocksFromContent = (content, blocks = []) => {
+  let cleaned = String(content || '')
+  ;(Array.isArray(blocks) ? blocks : []).forEach(block => {
+    if (!block?.code?.trim()) return
+    const language = block.language || ''
+    const titleAttr = block.title ? ` title="${block.title}"` : ''
+    const legacyFence = `\`\`\`${language}${titleAttr}\n${block.code}\n\`\`\``
+    cleaned = cleaned.split(legacyFence).join('')
+  })
+  return cleaned.replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const getNoteBodyContent = note => stripLegacyCodeBlocksFromContent(note?.content, note?.metadata?.code_blocks)
 
 // ============================================================
 //  SVG ICONS (All Custom – No Emojis)
@@ -853,7 +872,9 @@ export default function NotesTab({
         .eq('user_id', user.id)
     if (scopeCategory) query = query.eq('category', scopeCategory)
     const { data, error } = await query.order('created_at', { ascending: false })
-      if (!error) {
+      if (error) {
+        showToast(getUserErrorMessage(error, 'load'), 'error')
+      } else {
         setNotes(data || [])
         const savedFavorites = JSON.parse(localStorage.getItem('note_favorites') || '[]')
         const savedArchived = JSON.parse(localStorage.getItem('note_archived') || '[]')
@@ -862,6 +883,7 @@ export default function NotesTab({
       }
     } catch (e) {
       console.error('Fetch notes error:', e)
+      showToast(getUserErrorMessage(e, 'load'), 'error')
     }
     setLoading(false)
   }, [user, supabase, scopeCategory])
@@ -908,16 +930,12 @@ export default function NotesTab({
     setIsSaving(true)
     setSaveStatus('Saving...')
 
-    let fullContent = noteText.trim()
-
-    codeBlocks.forEach(block => {
-      if (block.code.trim()) {
-        const titleAttr = block.title ? ` title="${block.title}"` : ''
-        fullContent += `\n\n\`\`\`${block.language}${titleAttr}\n${block.code}\n\`\`\``
-      }
-    })
+    // Keep the database's content column exclusively for written note text.
+    // Structured code lives only in metadata.code_blocks and is composed at render/export time.
+    const cleanContent = stripLegacyCodeBlocksFromContent(noteText, codeBlocks)
 
     const metadata = {
+      ...(editingNote?.metadata || {}),
       file_ids: fileIds,
       audio_file_ids: audioFileIds,
       code_blocks: codeBlocks,
@@ -927,7 +945,7 @@ export default function NotesTab({
 
     const noteData = {
       title: title.trim() || 'Untitled',
-      content: fullContent.trim(),
+      content: cleanContent,
       font_family: fontFamily,
       title_font: titleFont,
       font_size: parseInt(fontSize),
@@ -945,7 +963,7 @@ export default function NotesTab({
         .eq('user_id', user.id)
 
       if (error) {
-        showToast('Error: ' + error.message, 'error')
+        showToast(getUserErrorMessage(error, 'save'), 'error')
         setIsSaving(false)
         setSaveStatus('')
         return
@@ -966,7 +984,7 @@ export default function NotesTab({
       const { error } = await supabase.from('notes').insert([noteData])
 
       if (error) {
-        showToast('Error: ' + error.message, 'error')
+        showToast(getUserErrorMessage(error, 'save'), 'error')
         setIsSaving(false)
         setSaveStatus('')
         return
@@ -1023,7 +1041,7 @@ export default function NotesTab({
     setReadingMode(false)
     setEditingNote(note)
     setTitle(note.title)
-    setNoteText(note.content)
+    setNoteText(getNoteBodyContent(note))
     setFontFamily(note.font_family || 'Inter')
     setTitleFont(note.title_font || 'Inter')
     setFontSize(note.font_size?.toString() || '16')
@@ -1061,7 +1079,7 @@ export default function NotesTab({
       .eq('user_id', user.id)
 
     if (error) {
-      showToast('Delete failed: ' + error.message, 'error')
+      showToast(getUserErrorMessage(error, 'delete'), 'error')
     } else {
       if (note && addToTrash) addToTrash('notes', note)
       showToast('Note moved to trash', 'success')
@@ -1079,7 +1097,7 @@ export default function NotesTab({
       .eq('user_id', user.id)
 
     if (error) {
-      showToast('Delete failed: ' + error.message, 'error')
+      showToast(getUserErrorMessage(error, 'delete'), 'error')
     } else {
       for (const note of notesToDelete) {
         if (addToTrash) addToTrash('notes', note)
@@ -1119,7 +1137,7 @@ export default function NotesTab({
     setReadingMode(false)
     setEditingNote(null)
     setTitle(`${note.title} (Copy)`)
-    setNoteText(note.content)
+    setNoteText(getNoteBodyContent(note))
     setCategory(scopeCategory || note.category || '')
     setFontFamily(note.font_family || 'Inter')
     setTitleFont(note.title_font || 'Inter')
@@ -2598,7 +2616,11 @@ export default function NotesTab({
                     lineHeight: 1.5,
                     marginTop: '8px'
                   }}>
-                    {renderContentWithLinks(note.content)}
+                    {getNoteBodyContent(note).trim()
+                      ? renderContentWithLinks(getNoteBodyContent(note))
+                      : note.metadata?.code_blocks?.find(block => block.code?.trim())
+                        ? <span style={{ fontFamily: 'var(--font-mono, monospace)' }}>⌘ {note.metadata.code_blocks.find(block => block.code?.trim()).title || `${(note.metadata.code_blocks.find(block => block.code?.trim()).language || 'Code').toUpperCase()} block`}: {note.metadata.code_blocks.find(block => block.code?.trim()).code.trim().split('\n').slice(0, 2).join(' ')}</span>
+                        : <span style={{ opacity: .65 }}>No text content · {note.metadata?.code_blocks?.length || 0} code blocks</span>}
                   </div>
 
                   <div style={{
@@ -2612,9 +2634,9 @@ export default function NotesTab({
                     <span>
                       {note.category || 'Uncategorized'}
                       <span style={{ marginLeft: '8px', opacity: 0.5 }}>•</span>
-                      <span style={{ marginLeft: '8px' }}>{getWordCount(note.content)} words</span>
+                      <span style={{ marginLeft: '8px' }}>{getWordCount(getNoteBodyContent(note))} words</span>
                       <span style={{ marginLeft: '8px', opacity: 0.5 }}>•</span>
-                      <span style={{ marginLeft: '8px' }}>{getReadingTime(note.content)} min read</span>
+                      <span style={{ marginLeft: '8px' }}>{getReadingTime(getNoteBodyContent(note))} min read</span>
                     </span>
                     <span style={{ fontSize: '11px', opacity: 0.6 }}>{formatNoteTime(note.created_at)}</span>
                   </div>

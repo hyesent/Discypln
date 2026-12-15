@@ -5,6 +5,7 @@
 // ============================================================
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
+import { getUserErrorMessage } from './errorMessages'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend, BarElement, CategoryScale, LinearScale } from 'chart.js'
 import { Bar, Doughnut } from 'react-chartjs-2'
 
@@ -331,18 +332,21 @@ export default function TasksTab({ user, supabase, showToast, addToTrash, journe
         supabase.from('task_completions').select('*').eq('user_id', user.id).order('completed_on', { ascending: false }).limit(1000),
         supabase.from('pomodoro_sessions').select('*').eq('user_id', user.id).eq('date', toDayKey()).maybeSingle(),
       ])
-      if (!tasksRes.error) {
+      if (tasksRes.error) {
+        toast(`Your tasks couldn't be loaded. ${getUserErrorMessage(tasksRes.error, 'load')}`, 'error')
+      } else {
         setTasks(tasksRes.data || [])
         const map = {}
         tasksRes.data?.forEach((t) => { map[t.id] = t.subtasks || [] })
         setSubTasks(map)
       }
-      setCompletions(compsRes.data || [])
+      if (compsRes.error) toast(`Task history couldn't be loaded. ${getUserErrorMessage(compsRes.error, 'load')}`, 'error')
+      else setCompletions(compsRes.data || [])
       if (pomoRes?.data) {
         setPomodoroSessions(pomoRes.data.sessions_completed || 0)
         setTotalMinutes(pomoRes.data.total_minutes || 0)
       }
-    } catch (e) { console.error('fetchTasks', e) }
+    } catch (e) { console.error('fetchTasks', e); toast(`Your tasks couldn't be loaded. ${getUserErrorMessage(e, 'load')}`, 'error') }
     setLoading(false)
   }, [user, supabase])
 
@@ -475,7 +479,7 @@ export default function TasksTab({ user, supabase, showToast, addToTrash, journe
     if (t.type === 'habit') patch.last_completed_on = nextDone ? dayKey : null
 
     const { error } = await supabase.from('tasks').update(patch).eq('id', id).eq('user_id', user.id)
-    if (error) { toast(error.message, 'error'); return }
+    if (error) { toast(getUserErrorMessage(error, 'save'), 'error'); return }
 
     if (nextDone) {
       const actualMinutes = fromSession ? Math.max(0, Math.round(elapsedSeconds / 60)) : 0
@@ -562,7 +566,7 @@ export default function TasksTab({ user, supabase, showToast, addToTrash, journe
       created_at: new Date().toISOString(),
     })
 
-    if (error) { toast('Error adding task: ' + error.message, 'error') }
+    if (error) { toast('Your task could not be added. ' + getUserErrorMessage(error, 'save'), 'error') }
     else {
       setTask(''); setTaskTime(''); setTaskDueDate(''); setTaskMinutes(30)
       setTaskTag('general'); setTaskLabels(''); setJourneyPrefillActive(false); setSubTasksToAdd([]); setNewSubTask('')
